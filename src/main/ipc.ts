@@ -1,0 +1,42 @@
+import { ipcMain } from 'electron'
+import type { IpcMainInvokeEvent } from 'electron'
+import { IPC } from '@shared/ipc'
+import type { IpcResult } from '@shared/ipc'
+import type { OrderStatus } from '@shared/types'
+import { ValidationError, type StoreRepository } from './repository'
+
+/** Регистрирует обработчики вызовов из интерфейса. Ошибки уходят обратно текстом, а не падают в main. */
+function handle(channel: string, handler: (...args: never[]) => unknown): void {
+  ipcMain.handle(channel, async (_event: IpcMainInvokeEvent, ...args: unknown[]): Promise<IpcResult<unknown>> => {
+    try {
+      return { ok: true, data: await handler(...(args as never[])) }
+    } catch (err) {
+      console.error(`[ipc] ${channel}:`, err)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+}
+
+const readString = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+function readId(value: unknown): number {
+  const id = Number(value)
+  if (!Number.isInteger(id) || id <= 0) throw new ValidationError('Некорректный номер заказа')
+  return id
+}
+
+export function registerIpc(repo: StoreRepository): void {
+  handle(IPC.searchClients, (query: unknown) => repo.searchClients(readString(query)))
+  handle(IPC.getClient, (phone: unknown) => repo.getClient(readString(phone)))
+  handle(IPC.getCar, (vin: unknown) => repo.getCar(readString(vin)))
+  handle(IPC.listOrders, (phone: unknown) => repo.listOrders(readString(phone)))
+  handle(IPC.recentOrders, (limit: unknown) => repo.recentOrders(Number(limit) || 15))
+  handle(IPC.saveOrder, (input: unknown, id: unknown) =>
+    repo.saveOrder(input, id === undefined || id === null ? undefined : readId(id))
+  )
+  handle(IPC.setOrderStatus, (id: unknown, status: unknown) =>
+    repo.setOrderStatus(readId(id), status as OrderStatus)
+  )
+  handle(IPC.deleteOrder, (id: unknown) => repo.deleteOrder(readId(id)))
+  handle(IPC.searchParts, (query: unknown) => repo.searchParts(readString(query)))
+}

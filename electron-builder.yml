@@ -1,0 +1,69 @@
+# Конфигурация сборки установщиков (electron-builder).
+# Документация: https://www.electron.build/configuration
+
+appId: com.good-store-master.app
+productName: good-store-master
+copyright: Copyright © 2026 good-store-master
+
+directories:
+  buildResources: build
+  output: dist
+
+# В приложение попадает только собранный код (electron-vite кладёт его в out/)
+# и рабочие зависимости из package.json. Исходники SQLite внутри пакета sqlite3
+# нужны лишь для компиляции из исходников — бинарник уже собран.
+files:
+  - out/**/*
+  - "!node_modules/sqlite3/deps/**"
+  - "!node_modules/sqlite3/src/**"
+
+asar: true
+
+# sqlite3 распространяется как готовый N-API-бинарник и не требует пересборки под Electron.
+# Пересборка невозможна при кросс-сборке (Windows-установщик собирается на macOS),
+# поэтому бинарник под целевую платформу подставляют хуки:
+#   beforePack / afterPack → scripts/before-pack.cjs, scripts/after-pack.cjs
+npmRebuild: false
+beforePack: scripts/before-pack.cjs
+afterPack: scripts/after-pack.cjs
+
+# Оставляем только нужные локали Chromium — экономит несколько мегабайт.
+electronLanguages:
+  - en-US
+  - ru
+
+win:
+  icon: build/icon.ico
+  artifactName: ${productName}-Setup-${version}.${ext}
+  target:
+    - target: nsis
+      arch:
+        - x64
+  # Подпись кода не выполняется — сертификата нет. Удалите строку, когда появится сертификат.
+  signExecutable: false
+
+nsis:
+  # Мастер установки с выбором папки вместо «однокликовой» установки.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: good-store-master
+  deleteAppDataOnUninstall: false
+  installerLanguages:
+    - ru_RU
+  language: "1049" # русский
+
+mac:
+  icon: build/icon.png
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  category: public.app-category.business
+  identity: null
+
+linux:
+  icon: build/icon.png
+  artifactName: ${productName}-${version}.${ext}
+  category: Office
+  target:
+    - AppImage
