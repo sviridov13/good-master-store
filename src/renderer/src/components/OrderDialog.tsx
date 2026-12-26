@@ -6,6 +6,7 @@ import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
@@ -197,6 +198,11 @@ export function OrderDialog({ request, onClose, onSaved }: Props) {
     setClientOptions([])
     setVinOptions([])
   }
+
+  // Пока форма была закрыта, склад мог измениться — кэш подсказок мог устареть.
+  useEffect(() => {
+    partsCache.clear()
+  }, [draftKey])
 
   useEffect(
     () => () => {
@@ -530,9 +536,11 @@ export function OrderDialog({ request, onClose, onSaved }: Props) {
                   display: 'grid',
                   gap: 1.25,
                   alignItems: 'start',
+                  // Артикул — 30% ширины: выпадающий список подсказок не шире поля, а рядом с артикулом
+                  // должна помещаться пометка «В наличии».
                   gridTemplateColumns: {
                     xs: '1fr 1fr 36px',
-                    sm: 'minmax(150px, 22%) minmax(0, 1fr) 76px 116px 36px'
+                    sm: 'minmax(180px, 30%) minmax(0, 1fr) 76px 116px 36px'
                   }
                 }}
               >
@@ -562,12 +570,38 @@ export function OrderDialog({ request, onClose, onSaved }: Props) {
                     return (
                       <li key={key} {...rest}>
                         <Box sx={{ minWidth: 0 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                            {option.number}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary" noWrap>
-                            {option.name}
-                          </Typography>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                              {option.number}
+                            </Typography>
+                            {option.stockQuantity > 0 && (
+                              <Chip
+                                label="В наличии"
+                                color="success"
+                                size="small"
+                                sx={{ ml: 'auto', flexShrink: 0, height: 20, fontSize: 11 }}
+                              />
+                            )}
+                          </Box>
+                          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }}>
+                            <Typography variant="caption" color="text.secondary" noWrap sx={{ minWidth: 0 }}>
+                              {option.name}
+                            </Typography>
+                            {option.stockQuantity > 0 && (
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  ml: 'auto',
+                                  flexShrink: 0,
+                                  color: 'success.main',
+                                  fontWeight: 700,
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                {option.stockQuantity} шт.
+                              </Typography>
+                            )}
+                          </Box>
                         </Box>
                       </li>
                     )

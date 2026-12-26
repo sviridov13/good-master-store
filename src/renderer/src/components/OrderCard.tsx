@@ -1,6 +1,7 @@
 import DeleteIcon from '@mui/icons-material/Delete'
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar'
 import EditIcon from '@mui/icons-material/Edit'
+import PrintIcon from '@mui/icons-material/Print'
 import Box from '@mui/material/Box'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
@@ -27,10 +28,11 @@ interface Props {
   onEdit: (order: Order) => void
   onDelete: (order: Order) => void
   onStatusChange: (order: Order, status: OrderStatus) => void
+  onPrint: (order: Order) => void
 }
 
 /** Карточка заказа: клиентский автомобиль, состав, статус и действия. */
-export function OrderCard({ order, onEdit, onDelete, onStatusChange }: Props) {
+export function OrderCard({ order, onEdit, onDelete, onStatusChange, onPrint }: Props) {
   return (
     <Card>
       <Box sx={{ px: 2.5, pt: 2, display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
@@ -79,6 +81,11 @@ export function OrderCard({ order, onEdit, onDelete, onStatusChange }: Props) {
               </MenuItem>
             ))}
           </TextField>
+          <Tooltip title="Печать заказа">
+            <IconButton onClick={() => onPrint(order)} aria-label="Печать заказа">
+              <PrintIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Изменить заказ">
             <IconButton onClick={() => onEdit(order)} aria-label="Изменить заказ">
               <EditIcon fontSize="small" />

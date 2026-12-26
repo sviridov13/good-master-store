@@ -19,7 +19,12 @@ const api: StoreApi = {
   saveOrder: (input, id) => invoke(IPC.saveOrder, input, id),
   setOrderStatus: (id, status) => invoke(IPC.setOrderStatus, id, status),
   deleteOrder: (id) => invoke(IPC.deleteOrder, id),
-  searchParts: (query) => invoke(IPC.searchParts, query)
+  searchParts: (query) => invoke(IPC.searchParts, query),
+  listStock: () => invoke(IPC.listStock),
+  saveStockPart: (input, originalNumber) => invoke(IPC.saveStockPart, input, originalNumber),
+  setStockQuantity: (number, quantity) => invoke(IPC.setStockQuantity, number, quantity),
+  removeStockPart: (number) => invoke(IPC.removeStockPart, number),
+  printOrder: (id) => invoke(IPC.printOrder, id)
 }
 
 contextBridge.exposeInMainWorld('api', api)

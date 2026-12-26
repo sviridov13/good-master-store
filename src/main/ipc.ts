@@ -19,7 +19,7 @@ function handle(channel: string, handler: (...args: never[]) => unknown): void {
 
 const readString = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-function readId(value: unknown): number {
+export function readId(value: unknown): number {
   const id = Number(value)
   if (!Number.isInteger(id) || id <= 0) throw new ValidationError('Некорректный номер заказа')
   return id
@@ -39,4 +39,10 @@ export function registerIpc(repo: StoreRepository): void {
   )
   handle(IPC.deleteOrder, (id: unknown) => repo.deleteOrder(readId(id)))
   handle(IPC.searchParts, (query: unknown) => repo.searchParts(readString(query)))
+  handle(IPC.listStock, () => repo.listStock())
+  handle(IPC.saveStockPart, (input: unknown, originalNumber: unknown) =>
+    repo.saveStockPart(input, readString(originalNumber) || undefined)
+  )
+  handle(IPC.removeStockPart, (number: unknown) => repo.removeStockPart(readString(number)))
+  handle(IPC.setStockQuantity, (number: unknown, quantity: unknown) => repo.setStockQuantity(number, quantity))
 }

@@ -33,11 +33,33 @@ export default defineConfig(({ command }) => ({
     resolve: { alias: sharedAlias }
   },
   preload: {
-    resolve: { alias: sharedAlias }
+    resolve: { alias: sharedAlias },
+    build: {
+      // Два preload-скрипта: у главного окна и у окна печати. Общий у них только объект
+      // с именами IPC-каналов, но в песочнице Electron preload не может подгружать общие
+      // части — каждый должен собраться самостоятельным файлом.
+      isolatedEntries: true,
+      externalizeDeps: false,
+      rollupOptions: {
+        input: {
+          index: fileURLToPath(new URL('src/preload/index.ts', import.meta.url)),
+          print: fileURLToPath(new URL('src/preload/print.ts', import.meta.url))
+        }
+      }
+    }
   },
   renderer: {
     resolve: {
       alias: { ...sharedAlias, '@renderer': fileURLToPath(new URL('src/renderer/src', import.meta.url)) }
+    },
+    // Две страницы: само приложение и документ заказа для печати.
+    build: {
+      rollupOptions: {
+        input: {
+          index: fileURLToPath(new URL('src/renderer/index.html', import.meta.url)),
+          print: fileURLToPath(new URL('src/renderer/print.html', import.meta.url))
+        }
+      }
     },
     plugins: [react(), cspPlugin(command === 'serve')]
   }

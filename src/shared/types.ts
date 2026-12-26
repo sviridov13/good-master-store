@@ -22,10 +22,21 @@ export interface Client extends ClientSummary {
   totalSpent: number
 }
 
-/** Запчасть из справочника. */
+/**
+ * Запчасть из справочника. stockQuantity — сколько штук на складе (0 — запчасти нет на складе);
+ * запчасти со склада первыми в подсказках к заказу.
+ */
 export interface Part {
   number: string
   name: string
+  stockQuantity: number
+}
+
+/** Данные запчасти, которую ставят на склад. */
+export interface PartInput {
+  number: string
+  name: string
+  stockQuantity: number
 }
 
 export interface OrderItemInput {
@@ -91,6 +102,39 @@ export interface StoreApi {
   saveOrder(input: OrderInput, id?: number): Promise<Order>
   setOrderStatus(id: number, status: OrderStatus): Promise<Order>
   deleteOrder(id: number): Promise<void>
-  /** Поиск запчастей в справочнике по артикулу или названию. */
+  /** Поиск запчастей в справочнике по артикулу или названию: сначала товары со склада. */
   searchParts(query: string): Promise<Part[]>
+  /** Все запчасти, которые есть на складе (количество больше нуля). */
+  listStock(): Promise<Part[]>
+  /** Ставит запчасть на склад или обновляет существующую (тогда передан её прежний артикул). */
+  saveStockPart(input: PartInput, originalNumber?: string): Promise<Part>
+  /** Меняет количество запчасти, которая уже стоит на складе. */
+  setStockQuantity(number: string, quantity: number): Promise<Part>
+  /** Убирает запчасть со склада. В истории заказов она остаётся. */
+  removeStockPart(number: string): Promise<void>
+  /** Открывает окно печати с документом заказа. */
+  printOrder(id: number): Promise<void>
+}
+
+/** Итог отправки документа на принтер. */
+export type PrintOutcome =
+  | { status: 'printed' }
+  | { status: 'cancelled' }
+  | { status: 'failed'; error: string }
+
+/** Итог сохранения документа в PDF. */
+export type SavePdfOutcome =
+  | { status: 'saved'; filePath: string }
+  | { status: 'cancelled' }
+  | { status: 'failed'; error: string }
+
+/** API окна печати, который preload выставляет в window.printApi. */
+export interface PrintApi {
+  /** Заказ, который печатают. */
+  getOrder(id: number): Promise<Order>
+  /** Открывает системный диалог печати. */
+  print(): Promise<PrintOutcome>
+  /** Предлагает выбрать файл и сохраняет документ в PDF. */
+  savePdf(): Promise<SavePdfOutcome>
+  close(): void
 }

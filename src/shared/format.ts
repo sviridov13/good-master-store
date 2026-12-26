@@ -114,3 +114,17 @@ export function initials(name: string): string {
     .map((part) => part[0].toUpperCase())
     .join('')
 }
+
+/** Максимальное количество одной запчасти на складе. */
+export const MAX_STOCK_QUANTITY = 999999
+
+/** Строка → количество: только целое без знака («12» → 12; «1,5», «-3», «» → null). */
+export function parseQuantity(raw: string): number | null {
+  const text = raw.trim()
+  return /^\d+$/.test(text) ? Number(text) : null
+}
+
+/** Количество запчастей на складе — целое число от 1. */
+export function isValidStockQuantity(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_STOCK_QUANTITY
+}

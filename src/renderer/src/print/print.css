@@ -1,0 +1,60 @@
+/*
+ * Документ заказа: лист A4 с полями. На экране это лист с тенью, на принтере и в PDF —
+ * те же поля и тот же размер (правило @page), только без панели действий.
+ */
+@page {
+  size: A4;
+  margin: 12mm 14mm 14mm;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+.print-app {
+  min-height: 100vh;
+  background: #e9edf3;
+}
+
+.print-sheet {
+  width: 210mm;
+  min-height: 297mm;
+  margin: 24px auto;
+  padding: 12mm 14mm 14mm;
+  background: #fff;
+  box-shadow: 0 2px 14px rgba(20, 30, 50, 0.18);
+}
+
+.print-table tr,
+.print-block {
+  break-inside: avoid;
+}
+
+/* Итоговая строка не должна остаться одна в начале нового листа. */
+.print-total {
+  break-before: avoid;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .print-app {
+    background: #fff;
+  }
+
+  .print-toolbar {
+    display: none !important;
+  }
+
+  .print-sheet {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+}

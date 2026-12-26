@@ -7,6 +7,7 @@ export interface QueryResult {
 
 /** Методы, доступные внутри транзакции. */
 export interface RawQueries {
+  exec(sql: string): Promise<void>
   run(sql: string, params?: unknown[]): Promise<QueryResult>
   get<T>(sql: string, params?: unknown[]): Promise<T | undefined>
   all<T>(sql: string, params?: unknown[]): Promise<T[]>
@@ -69,6 +70,7 @@ export class Database implements RawQueries {
   private rawQueries(): RawQueries {
     // Параметры необязательные, как у публичных методов, — внутри они всегда приходят как массив.
     return {
+      exec: (sql) => this.execNow(sql),
       run: (sql, params = []) => this.runNow(sql, params),
       get: <T>(sql: string, params: unknown[] = []) => this.getNow<T>(sql, params),
       all: <T>(sql: string, params: unknown[] = []) => this.allNow<T>(sql, params)

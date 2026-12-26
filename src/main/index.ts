@@ -1,9 +1,11 @@
-import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeTheme } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Database } from './db'
 import { registerIpc } from './ipc'
 import { adoptLegacyDatabase } from './legacy-data'
+import { restrictNavigation } from './navigation'
+import { registerPrintIpc } from './print'
 import { StoreRepository } from './repository'
 
 const APP_NAME = 'good-store-master'
@@ -17,10 +19,28 @@ const customDataDir = process.env.GOOD_STORE_MASTER_DATA_DIR
 const userDataDir = customDataDir ? path.resolve(customDataDir) : path.join(app.getPath('appData'), APP_NAME)
 const dbFile = path.join(userDataDir, DB_FILE)
 
+/**
+ * Назначает папку данных. Должно произойти до захвата одиночного экземпляра: замок Electron
+ * привязан к папке данных, поэтому с другой папкой (GOOD_STORE_MASTER_DATA_DIR) приложение
+ * запускается рядом с основным, а с той же — не запускается дважды.
+ */
+function useDataDir(): boolean {
+  try {
+    fs.mkdirSync(userDataDir, { recursive: true })
+    app.setPath('userData', userDataDir)
+    return true
+  } catch (err) {
+    dialog.showErrorBox('Запуск невозможен', err instanceof Error ? err.message : String(err))
+    return false
+  }
+}
+
 // Раньше приложение называлось PartsDesk и хранило базу в другой папке.
 // При первом запуске под новым именем база переносится оттуда — только в стандартную папку данных:
 // если папка задана вручную, пользователь сам решает, что в ней лежит.
 const LEGACY_DB_FILE = path.join(app.getPath('appData'), 'PartsDesk', 'partsdesk.db')
+
+let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -37,34 +57,18 @@ function createWindow(): void {
     }
   })
 
+  mainWindow = win
   win.once('ready-to-show', () => win.show())
-
-  // Приложение полностью локальное: никаких переходов и всплывающих окон.
-  // Исключение — адрес самого приложения на dev-сервере Vite (перезагрузка при разработке).
-  const rendererUrl = process.env.ELECTRON_RENDERER_URL
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
-    return { action: 'deny' }
+  win.on('closed', () => {
+    mainWindow = null
   })
-  win.webContents.on('will-navigate', (event, url) => {
-    if (rendererUrl && url.startsWith(rendererUrl)) return
-    event.preventDefault()
-  })
+  restrictNavigation(win)
 
-  if (rendererUrl) void win.loadURL(rendererUrl)
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(path.join(__dirname, '../renderer/index.html'))
 }
 
 async function bootstrap(): Promise<void> {
-  try {
-    fs.mkdirSync(userDataDir, { recursive: true })
-    app.setPath('userData', userDataDir)
-  } catch (err) {
-    dialog.showErrorBox('Запуск невозможен', err instanceof Error ? err.message : String(err))
-    app.quit()
-    return
-  }
-
   if (!customDataDir) {
     try {
       await adoptLegacyDatabase(LEGACY_DB_FILE, userDataDir, DB_FILE)
@@ -95,18 +99,20 @@ async function bootstrap(): Promise<void> {
   }
 
   registerIpc(repo)
+  registerPrintIpc(repo, () => mainWindow)
   createWindow()
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (!mainWindow) createWindow()
   })
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!useDataDir() || !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0]
+    // Окно печати — дочернее: достаточно показать главное.
+    const win = mainWindow ?? BrowserWindow.getAllWindows()[0]
     if (win) {
       if (win.isMinimized()) win.restore()
       win.focus()

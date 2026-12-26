@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AddIcon from '@mui/icons-material/Add'
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar'
 import HomeIcon from '@mui/icons-material/Home'
+import InventoryIcon from '@mui/icons-material/Inventory2'
 import { useMediaQuery } from '@mui/material'
 import Alert from '@mui/material/Alert'
 import AppBar from '@mui/material/AppBar'
@@ -28,10 +29,14 @@ import { OrderCard } from './components/OrderCard'
 import { OrderDialog } from './components/OrderDialog'
 import type { OrderDialogRequest } from './components/OrderDialog'
 import { RecentOrders } from './components/RecentOrders'
+import { StockPage } from './components/StockPage'
 import { api, errorMessage } from './lib/api'
 import { buildTheme } from './theme'
 
 type StatusFilter = OrderStatus | 'all'
+
+/** Экран в основной области: главная (с карточкой клиента или без) и раздел «Склад». */
+type Screen = 'home' | 'stock'
 
 interface Notice {
   severity: 'success' | 'error'
@@ -56,6 +61,7 @@ export default function App() {
 let editorRequestSeq = 0
 
 function Workbench() {
+  const [screen, setScreen] = useState<Screen>('home')
   const [client, setClient] = useState<Client | null>(null)
   const [orders, setOrders] = useState<Order[]>([])
   const [recent, setRecent] = useState<OrderSummary[]>([])
@@ -94,6 +100,7 @@ function Workbench() {
       try {
         const [found, list] = await Promise.all([api.getClient(phone), api.listOrders(phone)])
         if (current !== navigation.current) return
+        setScreen('home')
         setClient(found)
         setOrders(list)
         setStatusFilter('all')
@@ -105,16 +112,27 @@ function Workbench() {
     [showError]
   )
 
-  // Возврат на стартовый экран: тот же вид, что сразу после запуска приложения.
-  const goHome = useCallback(() => {
+  const resetWorkArea = useCallback((): void => {
     navigation.current++
     setClient(null)
     setOrders([])
     setNotFoundPhone(null)
     setStatusFilter('all')
     setQuery('')
+  }, [])
+
+  // Возврат на стартовый экран: тот же вид, что сразу после запуска приложения.
+  const goHome = useCallback(() => {
+    resetWorkArea()
+    setScreen('home')
     refreshRecent()
-  }, [refreshRecent])
+  }, [refreshRecent, resetWorkArea])
+
+  // Раздел «Склад» — отдельный экран; карточка клиента и поиск закрываются, как и при возврате на главную.
+  const openStock = useCallback(() => {
+    resetWorkArea()
+    setScreen('stock')
+  }, [resetWorkArea])
 
   // Enter в поиске с текстом, который не выбрали из подсказок: трактуем как номер телефона.
   const handleSearchSubmit = useCallback(
@@ -135,6 +153,7 @@ function Workbench() {
         setClient(null)
         setOrders([])
         setNotFoundPhone(phone)
+        setScreen('home')
       } catch (err) {
         if (current === navigation.current) showError(err)
       }
@@ -171,6 +190,15 @@ function Workbench() {
       const updated = await api.setOrderStatus(order.id, status)
       setOrders((list) => list.map((item) => (item.id === updated.id ? updated : item)))
       notify('success', `Заказ № ${order.id}: статус «${STATUS_SHORT_LABELS[status]}»`)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  // Открывает отдельное окно с документом заказа — оттуда его печатают или сохраняют в PDF.
+  const handlePrint = async (order: Order): Promise<void> => {
+    try {
+      await api.printOrder(order.id)
     } catch (err) {
       showError(err)
     }
@@ -218,7 +246,8 @@ function Workbench() {
   }, [orders])
 
   const visibleOrders = statusFilter === 'all' ? orders : orders.filter((order) => order.status === statusFilter)
-  const atHome = client === null && notFoundPhone === null && query.trim() === ''
+  const atStock = screen === 'stock'
+  const atHome = screen === 'home' && client === null && notFoundPhone === null && query.trim() === ''
 
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -238,6 +267,19 @@ function Workbench() {
             sx={{ flexShrink: 0, color: 'text.secondary' }}
           >
             Главная
+          </Button>
+          <Button
+            color="inherit"
+            startIcon={<InventoryIcon />}
+            onClick={openStock}
+            aria-current={atStock ? 'page' : undefined}
+            sx={{
+              flexShrink: 0,
+              color: atStock ? 'text.primary' : 'text.secondary',
+              ...(atStock && { bgcolor: 'action.selected', '&:hover': { bgcolor: 'action.selected' } })
+            }}
+          >
+            Склад
           </Button>
           <Box sx={{ flexGrow: 1, display: 'flex', justifyContent: 'center', minWidth: 0 }}>
             <ClientSearch
@@ -260,7 +302,9 @@ function Workbench() {
       </AppBar>
 
       <Container maxWidth="lg" component="main" sx={{ py: 3, flexGrow: 1 }}>
-        {client ? (
+        {screen === 'stock' ? (
+          <StockPage onNotify={notify} />
+        ) : client ? (
           <Stack spacing={2.5}>
             <ClientCard
               client={client}
@@ -300,6 +344,7 @@ function Workbench() {
                 onEdit={(target) => openEditor({ order: target })}
                 onDelete={setDeleting}
                 onStatusChange={(order, status) => void handleStatusChange(order, status)}
+                onPrint={(order) => void handlePrint(order)}
               />
             ))}
           </Stack>

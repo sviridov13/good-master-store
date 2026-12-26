@@ -1,6 +1,7 @@
 import {
   isValidDate,
   isValidPhone,
+  isValidStockQuantity,
   isValidVin,
   normalizePartNumber,
   normalizePhone,
@@ -17,7 +18,8 @@ import type {
   OrderItemInput,
   OrderStatus,
   OrderSummary,
-  Part
+  Part,
+  PartInput
 } from '@shared/types'
 import type { Database } from './db'
 
@@ -29,7 +31,13 @@ export class ValidationError extends Error {
   }
 }
 
-const SCHEMA = `
+/**
+ * Миграции схемы по порядку. Номер последней выполненной хранится в PRAGMA user_version:
+ * новая версия приложения догоняет базу, созданную старой, не трогая данные.
+ */
+const MIGRATIONS: readonly string[] = [
+  // 1 — первая схема.
+  `
 CREATE TABLE IF NOT EXISTS clients (
   phone      TEXT PRIMARY KEY,
   name       TEXT NOT NULL DEFAULT '',
@@ -74,9 +82,23 @@ CREATE TABLE IF NOT EXISTS order_items (
   price       REAL NOT NULL DEFAULT 0 CHECK (price >= 0)
 );
 CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id);
+`,
 
-PRAGMA user_version = 1;
+  // 2 — склад: у запчасти справочника появился признак наличия.
+  `
+ALTER TABLE parts ADD COLUMN in_stock INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_parts_stock ON parts(in_stock);
+`,
+
+  // 3 — склад: вместо признака наличия у запчасти стало количество. Прежним позициям склада ставится 1:
+  // они точно были в наличии, а точное число пользователь поправит.
+  `
+DROP INDEX IF EXISTS idx_parts_stock;
+ALTER TABLE parts ADD COLUMN stock_qty INTEGER NOT NULL DEFAULT 0 CHECK (stock_qty >= 0);
+UPDATE parts SET stock_qty = 1 WHERE in_stock = 1;
+ALTER TABLE parts DROP COLUMN in_stock;
 `
+]
 
 interface OrderRow {
   id: number
@@ -115,6 +137,7 @@ interface SummaryRow {
 interface PartRow {
   number: string
   name: string
+  stock_qty: number
 }
 
 interface ClientSearchRow {
@@ -128,12 +151,14 @@ const round2 = (value: number): number => Math.round(value * 100) / 100
 
 const nowISO = (): string => new Date().toISOString()
 
-function readText(value: unknown, max: number): string {
+function readText(value: unknown, max: number, what = 'заказа'): string {
   if (value !== undefined && value !== null && typeof value !== 'string') {
-    throw new ValidationError('Некорректные данные заказа')
+    throw new ValidationError(`Некорректные данные ${what}`)
   }
   return String(value ?? '').trim().slice(0, max)
 }
+
+const toPart = (row: PartRow): Part => ({ number: row.number, name: row.name, stockQuantity: row.stock_qty })
 
 /** Проверяет данные, пришедшие из интерфейса, и приводит их к OrderInput. */
 function validateOrderInput(input: unknown): OrderInput {
@@ -192,6 +217,22 @@ function validateOrderInput(input: unknown): OrderInput {
   }
 }
 
+/** Проверяет данные запчасти, которую ставят на склад. */
+function validatePartInput(input: unknown): PartInput {
+  if (!input || typeof input !== 'object') throw new ValidationError('Некорректные данные запчасти')
+  const raw = input as Record<string, unknown>
+
+  const number = normalizePartNumber(readText(raw.number, 100, 'запчасти'))
+  if (!number) throw new ValidationError('Укажите артикул')
+
+  const name = readText(raw.name, 200, 'запчасти')
+  if (!name) throw new ValidationError('Укажите название запчасти')
+
+  if (!isValidStockQuantity(raw.stockQuantity)) throw new ValidationError('Количество — целое число от 1')
+
+  return { number, name, stockQuantity: raw.stockQuantity }
+}
+
 function toOrder(row: OrderRow, items: ItemRow[]): Order {
   const orderItems: OrderItem[] = items.map((item) => ({
     id: item.id,
@@ -230,7 +271,25 @@ export class StoreRepository {
   async init(): Promise<void> {
     await this.db.exec('PRAGMA foreign_keys = ON')
     await this.db.exec('PRAGMA journal_mode = WAL')
-    await this.db.exec(SCHEMA)
+    await this.migrate()
+  }
+
+  /** Доводит схему базы до текущей версии. Каждая миграция выполняется целиком или не выполняется вовсе. */
+  private async migrate(): Promise<void> {
+    const row = await this.db.get<{ user_version: number }>('PRAGMA user_version')
+    const current = row?.user_version ?? 0
+    if (current > MIGRATIONS.length) {
+      throw new Error(
+        `База данных создана более новой версией приложения (схема ${current}, а эта версия знает схему ${MIGRATIONS.length}). Обновите приложение.`
+      )
+    }
+    for (let version = current; version < MIGRATIONS.length; version++) {
+      const sql = MIGRATIONS[version]
+      await this.db.transaction(async (tx) => {
+        await tx.exec(sql)
+        await tx.exec(`PRAGMA user_version = ${version + 1}`)
+      })
+    }
   }
 
   /** Поиск по подстроке номера телефона (цифры запроса) и по подстроке имени. */
@@ -445,17 +504,81 @@ export class StoreRepository {
     await this.db.run('DELETE FROM orders WHERE id = ?', [id])
   }
 
+  /** Подсказки к заказу: точное совпадение артикула, затем товары со склада, затем остальные из справочника. */
   async searchParts(query: string, limit = 12): Promise<Part[]> {
     const q = normalizePartNumber(query)
     if (!q) return []
 
+    // Запчасть попадает в подсказки, только если она на складе или её хотя бы раз заказывали.
     const rows = await this.db.all<PartRow>(
-      `SELECT number, name FROM parts
-       WHERE instr(number, ?) > 0 OR instr(name_key, ?) > 0
-       ORDER BY (number = ?) DESC, use_count DESC, number
+      `SELECT number, name, stock_qty FROM parts
+       WHERE (stock_qty > 0 OR use_count > 0)
+         AND (instr(number, ?) > 0 OR instr(name_key, ?) > 0)
+       ORDER BY (number = ?) DESC, stock_qty > 0 DESC, use_count DESC, number
        LIMIT ?`,
       [q, q.toLowerCase(), q, Math.max(1, Math.min(50, Math.floor(limit) || 12))]
     )
-    return rows
+    return rows.map(toPart)
+  }
+
+  /** Всё, что есть на складе. */
+  async listStock(): Promise<Part[]> {
+    const rows = await this.db.all<PartRow>(
+      'SELECT number, name, stock_qty FROM parts WHERE stock_qty > 0 ORDER BY number'
+    )
+    return rows.map(toPart)
+  }
+
+  /** Ставит запчасть на склад (или обновляет её). Если артикул изменили, передан прежний в originalNumber. */
+  async saveStockPart(input: unknown, rawOriginal?: unknown): Promise<Part> {
+    const part = validatePartInput(input)
+    const original = typeof rawOriginal === 'string' ? normalizePartNumber(rawOriginal.slice(0, 100)) : ''
+
+    await this.db.transaction(async (tx) => {
+      if (original && original !== part.number) {
+        // Прежняя запись уходит со склада. В справочнике она остаётся, только если по ней есть заказы.
+        await tx.run('DELETE FROM parts WHERE number = ? AND use_count = 0', [original])
+        await tx.run('UPDATE parts SET stock_qty = 0 WHERE number = ?', [original])
+      }
+      if (original !== part.number) {
+        const existing = await tx.get<{ stock_qty: number }>('SELECT stock_qty FROM parts WHERE number = ?', [
+          part.number
+        ])
+        if (existing?.stock_qty) {
+          throw new ValidationError(`Запчасть с артикулом ${part.number} уже на складе`)
+        }
+      }
+      await tx.run(
+        `INSERT INTO parts (number, name, name_key, use_count, stock_qty) VALUES (?, ?, ?, 0, ?)
+         ON CONFLICT(number) DO UPDATE SET name = excluded.name, name_key = excluded.name_key, stock_qty = excluded.stock_qty`,
+        [part.number, part.name, part.name.toLowerCase(), part.stockQuantity]
+      )
+    })
+
+    return part
+  }
+
+  /** Меняет количество запчасти, которая стоит на складе. */
+  async setStockQuantity(rawNumber: unknown, quantity: unknown): Promise<Part> {
+    const number = typeof rawNumber === 'string' ? normalizePartNumber(rawNumber.slice(0, 100)) : ''
+    if (!number) throw new ValidationError('Укажите артикул')
+    if (!isValidStockQuantity(quantity)) throw new ValidationError('Количество — целое число от 1')
+
+    const result = await this.db.run('UPDATE parts SET stock_qty = ? WHERE number = ? AND stock_qty > 0', [
+      quantity,
+      number
+    ])
+    if (result.changes === 0) throw new ValidationError(`Запчасти ${number} нет на складе — обновите список`)
+    const row = await this.db.get<PartRow>('SELECT number, name, stock_qty FROM parts WHERE number = ?', [number])
+    return toPart(row!)
+  }
+
+  /** Убирает запчасть со склада. История заказов по ней не меняется. */
+  async removeStockPart(rawNumber: string): Promise<void> {
+    const number = normalizePartNumber(rawNumber.slice(0, 100))
+    if (!number) throw new ValidationError('Укажите артикул')
+    // Никогда не заказанную запчасть удаляем целиком — иначе она останется в справочнике мусором.
+    await this.db.run('DELETE FROM parts WHERE number = ? AND use_count = 0', [number])
+    await this.db.run('UPDATE parts SET stock_qty = 0 WHERE number = ?', [number])
   }
 }

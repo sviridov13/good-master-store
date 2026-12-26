@@ -8,7 +8,16 @@ export const IPC = {
   saveOrder: 'orders:save',
   setOrderStatus: 'orders:setStatus',
   deleteOrder: 'orders:delete',
-  searchParts: 'parts:search'
+  searchParts: 'parts:search',
+  listStock: 'stock:list',
+  saveStockPart: 'stock:save',
+  setStockQuantity: 'stock:setQuantity',
+  removeStockPart: 'stock:remove',
+  printOrder: 'orders:print',
+  printGetOrder: 'print:getOrder',
+  printPrint: 'print:print',
+  printSavePdf: 'print:savePdf',
+  printClose: 'print:close'
 } as const
 
 /** Форма ответа main-процесса: либо данные, либо текст ошибки для интерфейса. */
