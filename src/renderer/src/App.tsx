@@ -313,6 +313,7 @@ function Workbench() {
   const atHome = screen === 'home'
   const clientOpen = client !== null
   const orderActions = {
+    onNewOrder: () => openNewOrder(client ? formatPhone(client.phone) : ''),
     onEdit: (order: Order) => openEditor({ order }),
     onDelete: setDeleting,
     onStatusChange: (order: Order, status: OrderStatus) => void handleStatusChange(order, status),
@@ -326,9 +327,7 @@ function Workbench() {
     onUrgencyChange: (repair: Repair, urgency: RepairUrgency) =>
       void handleRepairPatch(repair, { urgency }, `срочность «${REPAIR_URGENCY_LABELS[urgency]}»`)
   }
-  const clientCard = client && (
-    <ClientCard client={client} onNewOrder={() => openNewOrder(formatPhone(client.phone))} onNotify={notify} />
-  )
+  const clientCard = client && <ClientCard client={client} onNotify={notify} />
   // Поле поиска общее для разделов «Заказы», «Заявки» и «Клиенты».
   const searchField = (
     <ClientSearch

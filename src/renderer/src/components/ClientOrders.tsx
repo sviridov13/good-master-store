@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react'
+import AddIcon from '@mui/icons-material/Add'
+import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
@@ -13,14 +16,15 @@ interface Props {
   orders: Order[]
   /** Заголовок блока — нужен, когда в карточке клиента рядом несколько разделов. */
   heading?: string
+  onNewOrder: () => void
   onEdit: (order: Order) => void
   onDelete: (order: Order) => void
   onStatusChange: (order: Order, status: OrderStatus) => void
   onPrint: (order: Order) => void
 }
 
-/** Заказы клиента: число заказов, фильтр по статусу и карточки заказов. */
-export function ClientOrders({ orders, heading, onEdit, onDelete, onStatusChange, onPrint }: Props) {
+/** Заказы клиента: число заказов, фильтр по статусу, кнопка «Новый заказ» и карточки заказов. */
+export function ClientOrders({ orders, heading, onNewOrder, onEdit, onDelete, onStatusChange, onPrint }: Props) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
 
   const statusCounts = useMemo(() => {
@@ -61,6 +65,10 @@ export function ClientOrders({ orders, heading, onEdit, onDelete, onStatusChange
             ))}
           </ToggleButtonGroup>
         )}
+        <Box sx={{ flexGrow: 1 }} />
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={onNewOrder} sx={{ flexShrink: 0 }}>
+          Новый заказ
+        </Button>
       </Stack>
 
       {visibleOrders.map((order) => (

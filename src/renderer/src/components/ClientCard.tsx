@@ -1,11 +1,9 @@
 import type { ReactNode } from 'react'
-import AddIcon from '@mui/icons-material/Add'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import DirectionsCarIcon from '@mui/icons-material/DirectionsCar'
 import PersonIcon from '@mui/icons-material/Person'
 import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
-import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Paper from '@mui/material/Paper'
@@ -18,7 +16,6 @@ import { MONO_FONT_FAMILY } from '@renderer/theme'
 
 interface Props {
   client: Client
-  onNewOrder: () => void
   onNotify: (severity: 'success' | 'error', text: string) => void
 }
 
@@ -35,7 +32,8 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-export function ClientCard({ client, onNewOrder, onNotify }: Props) {
+/** Данные клиента: имя, телефон, автомобили и итоги по заказам. Новый заказ создаётся кнопкой в блоке заказов. */
+export function ClientCard({ client, onNotify }: Props) {
   const copyPhone = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(client.phone)
@@ -88,10 +86,6 @@ export function ClientCard({ client, onNewOrder, onNotify }: Props) {
           <Stat label="Сумма заказов">{formatMoney(client.totalSpent)}</Stat>
           <Stat label="Последний заказ">{client.lastOrderDate ? formatDate(client.lastOrderDate) : '—'}</Stat>
         </Stack>
-
-        <Button variant="contained" startIcon={<AddIcon />} onClick={onNewOrder}>
-          Новый заказ
-        </Button>
       </Box>
     </Paper>
   )
