@@ -6,6 +6,8 @@ import {
   normalizePartNumber,
   normalizePhone,
   normalizeVin,
+  REPAIR_STATUS_ORDER,
+  REPAIR_URGENCY_ORDER,
   STATUS_ORDER
 } from '@shared/format'
 import type {
@@ -19,9 +21,15 @@ import type {
   OrderStatus,
   OrderSummary,
   Part,
-  PartInput
+  PartInput,
+  Repair,
+  RepairInput,
+  RepairListOptions,
+  RepairPatch,
+  RepairStatus,
+  RepairUrgency
 } from '@shared/types'
-import type { Database } from './db'
+import type { Database, RawQueries } from './db'
 
 /** Ошибка пользовательских данных — текст показывается в интерфейсе. */
 export class ValidationError extends Error {
@@ -97,6 +105,27 @@ DROP INDEX IF EXISTS idx_parts_stock;
 ALTER TABLE parts ADD COLUMN stock_qty INTEGER NOT NULL DEFAULT 0 CHECK (stock_qty >= 0);
 UPDATE parts SET stock_qty = 1 WHERE in_stock = 1;
 ALTER TABLE parts DROP COLUMN in_stock;
+`,
+
+  // 4 — заявки на ремонт техники: техника, неисправность и стоимость, привязаны к клиенту.
+  `
+CREATE TABLE repairs (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_phone TEXT NOT NULL REFERENCES clients(phone) ON DELETE RESTRICT,
+  device_name  TEXT NOT NULL,
+  description  TEXT NOT NULL DEFAULT '',
+  cost         REAL NOT NULL DEFAULT 0 CHECK (cost >= 0),
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX idx_repairs_recent ON repairs(created_at DESC, id DESC);
+CREATE INDEX idx_repairs_client ON repairs(client_phone);
+`,
+
+  // 5 — заявки на ремонт: статус и срочность. Прежние заявки считаются новыми со средней срочностью.
+  `
+ALTER TABLE repairs ADD COLUMN status  TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'done'));
+ALTER TABLE repairs ADD COLUMN urgency TEXT NOT NULL DEFAULT 'normal' CHECK (urgency IN ('low', 'normal', 'urgent'));
 `
 ]
 
@@ -134,6 +163,19 @@ interface SummaryRow {
   total: number | null
 }
 
+interface RepairRow {
+  id: number
+  client_phone: string
+  client_name: string | null
+  device_name: string
+  description: string
+  cost: number
+  status: RepairStatus
+  urgency: RepairUrgency
+  created_at: string
+  updated_at: string
+}
+
 interface PartRow {
   number: string
   name: string
@@ -144,8 +186,17 @@ interface ClientSearchRow {
   phone: string
   name: string
   order_count: number
+  repair_count: number
   last_order_date: string | null
 }
+
+const toClientSummary = (row: ClientSearchRow): ClientSummary => ({
+  phone: row.phone,
+  name: row.name,
+  orderCount: row.order_count,
+  repairCount: row.repair_count,
+  lastOrderDate: row.last_order_date
+})
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
 
@@ -159,6 +210,19 @@ function readText(value: unknown, max: number, what = 'заказа'): string {
 }
 
 const toPart = (row: PartRow): Part => ({ number: row.number, name: row.name, stockQuantity: row.stock_qty })
+
+const toRepair = (row: RepairRow): Repair => ({
+  id: row.id,
+  clientPhone: row.client_phone,
+  clientName: row.client_name ?? '',
+  deviceName: row.device_name,
+  description: row.description,
+  cost: row.cost,
+  status: row.status,
+  urgency: row.urgency,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at
+})
 
 /** Проверяет данные, пришедшие из интерфейса, и приводит их к OrderInput. */
 function validateOrderInput(input: unknown): OrderInput {
@@ -233,6 +297,43 @@ function validatePartInput(input: unknown): PartInput {
   return { number, name, stockQuantity: raw.stockQuantity }
 }
 
+/** Проверяет данные заявки на ремонт и приводит их к RepairInput. */
+function validateRepairInput(input: unknown): RepairInput {
+  if (!input || typeof input !== 'object') throw new ValidationError('Некорректные данные заявки')
+  const raw = input as Record<string, unknown>
+
+  const clientPhone = normalizePhone(readText(raw.clientPhone, 40))
+  if (!isValidPhone(clientPhone)) throw new ValidationError('Укажите корректный номер телефона клиента')
+
+  const deviceName = readText(raw.deviceName, 160)
+  if (!deviceName) throw new ValidationError('Укажите название техники')
+
+  const description = readText(raw.description, 2000)
+  if (!description) throw new ValidationError('Опишите неисправность')
+
+  // Стоимость необязательна: пустое значение сохраняется как 0.
+  const cost = raw.cost === '' || raw.cost === null || raw.cost === undefined ? 0 : Number(raw.cost)
+  if (!Number.isFinite(cost) || cost < 0 || cost > 1e9) {
+    throw new ValidationError('Стоимость ремонта должна быть неотрицательным числом')
+  }
+
+  const status = raw.status as RepairStatus
+  if (!REPAIR_STATUS_ORDER.includes(status)) throw new ValidationError('Неизвестный статус заявки')
+
+  const urgency = raw.urgency as RepairUrgency
+  if (!REPAIR_URGENCY_ORDER.includes(urgency)) throw new ValidationError('Неизвестная срочность заявки')
+
+  return {
+    clientPhone,
+    clientName: readText(raw.clientName, 120),
+    deviceName,
+    description,
+    cost: round2(cost),
+    status,
+    urgency
+  }
+}
+
 function toOrder(row: OrderRow, items: ItemRow[]): Order {
   const orderItems: OrderItem[] = items.map((item) => ({
     id: item.id,
@@ -264,6 +365,27 @@ const ORDER_SELECT = `
   JOIN clients c ON c.phone = o.client_phone
   LEFT JOIN cars ON cars.vin = o.car_vin
 `
+
+const REPAIR_SELECT = `
+  SELECT r.id, r.client_phone, c.name AS client_name, r.device_name, r.description, r.cost,
+         r.status, r.urgency, r.created_at, r.updated_at
+  FROM repairs r
+  JOIN clients c ON c.phone = r.client_phone
+`
+
+/** Место срочности в сортировке: очень срочные — первыми. */
+const REPAIR_URGENCY_RANK = "CASE r.urgency WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END"
+
+/** Создаёт клиента, а если он уже есть — обновляет его имя (когда новое имя не пустое). Внутри транзакции. */
+async function upsertClient(tx: RawQueries, phone: string, name: string, now: string): Promise<void> {
+  await tx.run(
+    `INSERT INTO clients (phone, name, name_key, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(phone) DO UPDATE SET
+       name     = CASE WHEN excluded.name <> '' THEN excluded.name ELSE clients.name END,
+       name_key = CASE WHEN excluded.name <> '' THEN excluded.name_key ELSE clients.name_key END`,
+    [phone, name, name.toLowerCase(), now]
+  )
+}
 
 export class StoreRepository {
   constructor(private readonly db: Database) {}
@@ -304,7 +426,8 @@ export class StoreRepository {
     if (!digits && !nameKey) return []
 
     const rows = await this.db.all<ClientSearchRow>(
-      `SELECT c.phone, c.name, COUNT(o.id) AS order_count, MAX(o.order_date) AS last_order_date
+      `SELECT c.phone, c.name, COUNT(o.id) AS order_count, MAX(o.order_date) AS last_order_date,
+              (SELECT COUNT(*) FROM repairs r WHERE r.client_phone = c.phone) AS repair_count
        FROM clients c
        LEFT JOIN orders o ON o.client_phone = c.phone
        WHERE (? <> '' AND instr(c.phone, ?) > 0)
@@ -315,12 +438,27 @@ export class StoreRepository {
       [digits, digits, nameKey, nameKey, digits]
     )
 
-    return rows.map((row) => ({
-      phone: row.phone,
-      name: row.name,
-      orderCount: row.order_count,
-      lastOrderDate: row.last_order_date
-    }))
+    return rows.map(toClientSummary)
+  }
+
+  /**
+   * Все клиенты. Недавние сверху — по дате последнего заказа или заявки (заявка считается по местному времени);
+   * у кого не осталось ни заказов, ни заявок, дата пустая — они уходят в конец, там порядок по имени.
+   */
+  async listClients(): Promise<ClientSummary[]> {
+    // Пустые даты заменяем пустой строкой: скалярный MAX в SQLite от любого NULL-аргумента возвращает NULL.
+    const rows = await this.db.all<ClientSearchRow>(
+      `SELECT c.phone, c.name,
+              (SELECT COUNT(*) FROM orders o WHERE o.client_phone = c.phone)          AS order_count,
+              (SELECT COUNT(*) FROM repairs r WHERE r.client_phone = c.phone)         AS repair_count,
+              (SELECT MAX(o.order_date) FROM orders o WHERE o.client_phone = c.phone) AS last_order_date,
+              MAX(COALESCE((SELECT MAX(o.order_date) FROM orders o WHERE o.client_phone = c.phone), ''),
+                  COALESCE((SELECT MAX(date(r.created_at, 'localtime')) FROM repairs r WHERE r.client_phone = c.phone), ''))
+                AS last_activity
+       FROM clients c
+       ORDER BY last_activity DESC, c.name`
+    )
+    return rows.map(toClientSummary)
   }
 
   async getClient(rawPhone: string): Promise<Client | null> {
@@ -337,8 +475,14 @@ export class StoreRepository {
       'SELECT vin, name FROM cars WHERE client_phone = ? ORDER BY vin',
       [phone]
     )
-    const stats = await this.db.get<{ order_count: number; total_spent: number | null; last_order_date: string | null }>(
+    const stats = await this.db.get<{
+      order_count: number
+      repair_count: number
+      total_spent: number | null
+      last_order_date: string | null
+    }>(
       `SELECT COUNT(*)                              AS order_count,
+              (SELECT COUNT(*) FROM repairs r WHERE r.client_phone = ?) AS repair_count,
               COALESCE((SELECT SUM(i.quantity * i.price)
                         FROM order_items i
                         JOIN orders o2 ON o2.id = i.order_id
@@ -346,7 +490,7 @@ export class StoreRepository {
               MAX(order_date)                       AS last_order_date
        FROM orders
        WHERE client_phone = ?`,
-      [phone, phone]
+      [phone, phone, phone]
     )
 
     return {
@@ -354,6 +498,7 @@ export class StoreRepository {
       name: client.name,
       cars,
       orderCount: stats?.order_count ?? 0,
+      repairCount: stats?.repair_count ?? 0,
       totalSpent: round2(stats?.total_spent ?? 0),
       lastOrderDate: stats?.last_order_date ?? null
     }
@@ -388,7 +533,8 @@ export class StoreRepository {
     return rows.map((row) => toOrder(row, byOrder.get(row.id) ?? []))
   }
 
-  async recentOrders(limit = 15): Promise<OrderSummary[]> {
+  /** Последние заказы. С activeOnly — только в работе: не выданные и не отменённые. */
+  async recentOrders(limit = 15, activeOnly = false): Promise<OrderSummary[]> {
     const rows = await this.db.all<SummaryRow>(
       `SELECT o.id, o.client_phone, c.name AS client_name, o.car_vin, cars.name AS car_name,
               o.status, o.order_date, COUNT(i.id) AS item_count, SUM(i.quantity * i.price) AS total
@@ -396,6 +542,7 @@ export class StoreRepository {
        JOIN clients c ON c.phone = o.client_phone
        LEFT JOIN cars ON cars.vin = o.car_vin
        LEFT JOIN order_items i ON i.order_id = o.id
+       ${activeOnly ? "WHERE o.status NOT IN ('done', 'cancelled')" : ''}
        GROUP BY o.id
        ORDER BY o.order_date DESC, o.id DESC
        LIMIT ?`,
@@ -431,14 +578,7 @@ export class StoreRepository {
       }
 
       const now = nowISO()
-      const name = order.clientName
-      await tx.run(
-        `INSERT INTO clients (phone, name, name_key, created_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(phone) DO UPDATE SET
-           name     = CASE WHEN excluded.name <> '' THEN excluded.name ELSE clients.name END,
-           name_key = CASE WHEN excluded.name <> '' THEN excluded.name_key ELSE clients.name_key END`,
-        [order.clientPhone, name, name.toLowerCase(), now]
-      )
+      await upsertClient(tx, order.clientPhone, order.clientName, now)
 
       await tx.run(
         `INSERT INTO cars (vin, client_phone, name, created_at) VALUES (?, ?, ?, ?)
@@ -580,5 +720,128 @@ export class StoreRepository {
     // Никогда не заказанную запчасть удаляем целиком — иначе она останется в справочнике мусором.
     await this.db.run('DELETE FROM parts WHERE number = ? AND use_count = 0', [number])
     await this.db.run('UPDATE parts SET stock_qty = 0 WHERE number = ?', [number])
+  }
+
+  /**
+   * Заявки на ремонт — все или только одного клиента. С activeOnly — только в работе: не выполненные.
+   * По умолчанию срочные сверху, внутри одной срочности — новые сверху; с sort 'date' — просто новые сверху.
+   * limit оставляет первые N заявок списка (целое от 1 до 200).
+   */
+  async listRepairs(rawPhone?: string, options: RepairListOptions = {}): Promise<Repair[]> {
+    const phone = typeof rawPhone === 'string' ? normalizePhone(rawPhone) : ''
+    const conditions: string[] = []
+    const values: unknown[] = []
+    if (phone) {
+      conditions.push('r.client_phone = ?')
+      values.push(phone)
+    }
+    if (options?.activeOnly === true) conditions.push("r.status <> 'done'")
+
+    const orderBy =
+      options?.sort === 'date'
+        ? 'r.created_at DESC, r.id DESC'
+        : `${REPAIR_URGENCY_RANK}, r.created_at DESC, r.id DESC`
+    const limit =
+      typeof options?.limit === 'number' && Number.isFinite(options.limit)
+        ? Math.min(200, Math.max(1, Math.floor(options.limit)))
+        : null
+    const rows = await this.db.all<RepairRow>(
+      `${REPAIR_SELECT} ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY ${orderBy}${
+        limit === null ? '' : ' LIMIT ?'
+      }`,
+      limit === null ? values : [...values, limit]
+    )
+    return rows.map(toRepair)
+  }
+
+  /** Создаёт (id не задан) или обновляет заявку на ремонт. Клиент создаётся по ходу дела. */
+  async saveRepair(input: unknown, id?: number): Promise<Repair> {
+    const repair = validateRepairInput(input)
+    const repairId = await this.db.transaction(async (tx) => {
+      if (id !== undefined) {
+        const existing = await tx.get<{ id: number }>('SELECT id FROM repairs WHERE id = ?', [id])
+        if (!existing) throw new ValidationError('Заявка не найдена — возможно, она уже удалена')
+      }
+
+      const now = nowISO()
+      await upsertClient(tx, repair.clientPhone, repair.clientName, now)
+
+      let resultId: number
+      if (id !== undefined) {
+        await tx.run(
+          `UPDATE repairs
+           SET client_phone = ?, device_name = ?, description = ?, cost = ?, status = ?, urgency = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            repair.clientPhone,
+            repair.deviceName,
+            repair.description,
+            repair.cost,
+            repair.status,
+            repair.urgency,
+            now,
+            id
+          ]
+        )
+        resultId = id
+      } else {
+        const result = await tx.run(
+          `INSERT INTO repairs (client_phone, device_name, description, cost, status, urgency, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            repair.clientPhone,
+            repair.deviceName,
+            repair.description,
+            repair.cost,
+            repair.status,
+            repair.urgency,
+            now,
+            now
+          ]
+        )
+        resultId = result.lastID
+      }
+      return resultId
+    })
+
+    const saved = await this.getRepair(repairId)
+    if (!saved) throw new ValidationError('Заявка не найдена — возможно, она уже удалена')
+    return saved
+  }
+
+  /** Меняет статус и/или срочность заявки — прямо в карточке, без формы. */
+  async updateRepair(id: number, patch: RepairPatch): Promise<Repair> {
+    const sets: string[] = []
+    const values: string[] = []
+    if (patch?.status !== undefined) {
+      if (!REPAIR_STATUS_ORDER.includes(patch.status)) throw new ValidationError('Неизвестный статус заявки')
+      sets.push('status = ?')
+      values.push(patch.status)
+    }
+    if (patch?.urgency !== undefined) {
+      if (!REPAIR_URGENCY_ORDER.includes(patch.urgency)) throw new ValidationError('Неизвестная срочность заявки')
+      sets.push('urgency = ?')
+      values.push(patch.urgency)
+    }
+    if (sets.length === 0) throw new ValidationError('Укажите новый статус или срочность заявки')
+
+    const result = await this.db.run(`UPDATE repairs SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`, [
+      ...values,
+      nowISO(),
+      id
+    ])
+    if (result.changes === 0) throw new ValidationError('Заявка не найдена — возможно, она уже удалена')
+    const saved = await this.getRepair(id)
+    if (!saved) throw new ValidationError('Заявка не найдена — возможно, она уже удалена')
+    return saved
+  }
+
+  async deleteRepair(id: number): Promise<void> {
+    await this.db.run('DELETE FROM repairs WHERE id = ?', [id])
+  }
+
+  private async getRepair(id: number): Promise<Repair | null> {
+    const row = await this.db.get<RepairRow>(`${REPAIR_SELECT} WHERE r.id = ?`, [id])
+    return row ? toRepair(row) : null
   }
 }

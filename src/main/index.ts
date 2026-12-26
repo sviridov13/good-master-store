@@ -9,7 +9,7 @@ import { registerPrintIpc } from './print'
 import { StoreRepository } from './repository'
 
 const APP_NAME = 'good-store-master'
-const APP_TITLE = 'Заказы автозапчастей'
+const APP_TITLE = 'Хороший мастер'
 const DB_FILE = 'good-store-master.db'
 
 // Папка данных задаётся явно: иначе её имя зависит от того, как называется package.json

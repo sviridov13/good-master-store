@@ -26,6 +26,7 @@ import {
   normalizePartNumber,
   normalizePhone,
   normalizeVin,
+  parseNumber,
   STATUS_LABELS,
   STATUS_ORDER,
   todayISO
@@ -125,14 +126,6 @@ function searchParts(query: string): Promise<Part[]> {
     partsCache.set(key, pending)
   }
   return pending
-}
-
-/** «1 250,50» → 1250.5. Пустая строка и мусор дают null. */
-function parseNumber(raw: string): number | null {
-  const text = raw.trim()
-  if (!text) return null
-  const value = Number(text.replace(/\s+/g, '').replace(',', '.'))
-  return Number.isFinite(value) ? value : null
 }
 
 function isFilled(item: DraftItem): boolean {

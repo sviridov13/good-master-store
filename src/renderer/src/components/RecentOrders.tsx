@@ -17,12 +17,15 @@ interface Props {
   rows: OrderSummary[]
   onPick: (row: OrderSummary) => void
   onNewOrder: () => void
+  /** Что показать, когда список пуст. */
+  emptyTitle: string
+  emptyText: string
 }
 
 const COLSPAN = 6
 
-/** Список последних заказов на главном экране — быстрая навигация к клиенту. */
-export function RecentOrders({ rows, onPick, onNewOrder }: Props) {
+/** Список заказов — быстрая навигация к клиенту. */
+export function RecentOrders({ rows, onPick, onNewOrder, emptyTitle, emptyText }: Props) {
   return (
     <TableContainer>
       <Table size="small" sx={{ minWidth: 760 }} aria-label="Последние заказы">
@@ -42,10 +45,9 @@ export function RecentOrders({ rows, onPick, onNewOrder }: Props) {
               <TableCell colSpan={COLSPAN}>
                 <Stack spacing={1.5} sx={{ alignItems: 'center', py: 7, textAlign: 'center' }}>
                   <InventoryIcon sx={{ fontSize: 44 }} color="disabled" />
-                  <Typography variant="subtitle1">Заказов пока нет</Typography>
+                  <Typography variant="subtitle1">{emptyTitle}</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 420 }}>
-                    Создайте первый заказ — клиент и его автомобиль сохранятся автоматически, а по
-                    номеру телефона потом можно будет открыть историю заказов.
+                    {emptyText}
                   </Typography>
                   <Button variant="contained" onClick={onNewOrder} sx={{ mt: 1 }}>
                     Создать заказ

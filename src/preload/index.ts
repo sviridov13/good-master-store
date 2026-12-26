@@ -12,10 +12,11 @@ function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 
 const api: StoreApi = {
   searchClients: (query) => invoke(IPC.searchClients, query),
+  listClients: () => invoke(IPC.listClients),
   getClient: (phone) => invoke(IPC.getClient, phone),
   getCar: (vin) => invoke(IPC.getCar, vin),
   listOrders: (phone) => invoke(IPC.listOrders, phone),
-  recentOrders: (limit) => invoke(IPC.recentOrders, limit),
+  recentOrders: (limit, activeOnly) => invoke(IPC.recentOrders, limit, activeOnly),
   saveOrder: (input, id) => invoke(IPC.saveOrder, input, id),
   setOrderStatus: (id, status) => invoke(IPC.setOrderStatus, id, status),
   deleteOrder: (id) => invoke(IPC.deleteOrder, id),
@@ -24,6 +25,10 @@ const api: StoreApi = {
   saveStockPart: (input, originalNumber) => invoke(IPC.saveStockPart, input, originalNumber),
   setStockQuantity: (number, quantity) => invoke(IPC.setStockQuantity, number, quantity),
   removeStockPart: (number) => invoke(IPC.removeStockPart, number),
+  listRepairs: (phone, options) => invoke(IPC.listRepairs, phone, options),
+  saveRepair: (input, id) => invoke(IPC.saveRepair, input, id),
+  updateRepair: (id, patch) => invoke(IPC.updateRepair, id, patch),
+  deleteRepair: (id) => invoke(IPC.deleteRepair, id),
   printOrder: (id) => invoke(IPC.printOrder, id)
 }
 

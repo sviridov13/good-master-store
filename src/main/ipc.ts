@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { IpcResult } from '@shared/ipc'
-import type { OrderStatus } from '@shared/types'
+import type { OrderStatus, RepairListOptions, RepairPatch } from '@shared/types'
 import { ValidationError, type StoreRepository } from './repository'
 
 /** Регистрирует обработчики вызовов из интерфейса. Ошибки уходят обратно текстом, а не падают в main. */
@@ -19,18 +19,22 @@ function handle(channel: string, handler: (...args: never[]) => unknown): void {
 
 const readString = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-export function readId(value: unknown): number {
+/** Положительное целое — номер заказа, заявки. what — «заказа», «заявки» — для текста ошибки. */
+export function readId(value: unknown, what = 'заказа'): number {
   const id = Number(value)
-  if (!Number.isInteger(id) || id <= 0) throw new ValidationError('Некорректный номер заказа')
+  if (!Number.isInteger(id) || id <= 0) throw new ValidationError(`Некорректный номер ${what}`)
   return id
 }
 
 export function registerIpc(repo: StoreRepository): void {
   handle(IPC.searchClients, (query: unknown) => repo.searchClients(readString(query)))
+  handle(IPC.listClients, () => repo.listClients())
   handle(IPC.getClient, (phone: unknown) => repo.getClient(readString(phone)))
   handle(IPC.getCar, (vin: unknown) => repo.getCar(readString(vin)))
   handle(IPC.listOrders, (phone: unknown) => repo.listOrders(readString(phone)))
-  handle(IPC.recentOrders, (limit: unknown) => repo.recentOrders(Number(limit) || 15))
+  handle(IPC.recentOrders, (limit: unknown, activeOnly: unknown) =>
+    repo.recentOrders(Number(limit) || 15, activeOnly === true)
+  )
   handle(IPC.saveOrder, (input: unknown, id: unknown) =>
     repo.saveOrder(input, id === undefined || id === null ? undefined : readId(id))
   )
@@ -45,4 +49,15 @@ export function registerIpc(repo: StoreRepository): void {
   )
   handle(IPC.removeStockPart, (number: unknown) => repo.removeStockPart(readString(number)))
   handle(IPC.setStockQuantity, (number: unknown, quantity: unknown) => repo.setStockQuantity(number, quantity))
+  // Параметры списка и правки приходят из интерфейса: значения проверяет слой данных.
+  handle(IPC.listRepairs, (phone: unknown, options: unknown) =>
+    repo.listRepairs(readString(phone) || undefined, (options ?? {}) as RepairListOptions)
+  )
+  handle(IPC.saveRepair, (input: unknown, id: unknown) =>
+    repo.saveRepair(input, id === undefined || id === null ? undefined : readId(id, 'заявки'))
+  )
+  handle(IPC.updateRepair, (id: unknown, patch: unknown) =>
+    repo.updateRepair(readId(id, 'заявки'), (patch ?? {}) as RepairPatch)
+  )
+  handle(IPC.deleteRepair, (id: unknown) => repo.deleteRepair(readId(id, 'заявки')))
 }

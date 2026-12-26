@@ -1,6 +1,7 @@
 /** Имена IPC-каналов. Общие для main-процесса и preload, чтобы они не разошлись. */
 export const IPC = {
   searchClients: 'clients:search',
+  listClients: 'clients:list',
   getClient: 'clients:get',
   getCar: 'cars:get',
   listOrders: 'orders:list',
@@ -13,6 +14,10 @@ export const IPC = {
   saveStockPart: 'stock:save',
   setStockQuantity: 'stock:setQuantity',
   removeStockPart: 'stock:remove',
+  listRepairs: 'repairs:list',
+  saveRepair: 'repairs:save',
+  updateRepair: 'repairs:update',
+  deleteRepair: 'repairs:delete',
   printOrder: 'orders:print',
   printGetOrder: 'print:getOrder',
   printPrint: 'print:print',

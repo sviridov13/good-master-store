@@ -1,4 +1,4 @@
-import type { OrderStatus } from './types'
+import type { OrderStatus, RepairStatus, RepairUrgency } from './types'
 
 export const STATUS_ORDER: OrderStatus[] = ['new', 'ordered', 'arrived', 'done', 'cancelled']
 
@@ -17,6 +17,24 @@ export const STATUS_SHORT_LABELS: Record<OrderStatus, string> = {
   arrived: 'Прибыл',
   done: 'Выдан',
   cancelled: 'Отменён'
+}
+
+/** Статусы заявки на ремонт — по ходу работы. */
+export const REPAIR_STATUS_ORDER: RepairStatus[] = ['new', 'in_progress', 'done']
+
+export const REPAIR_STATUS_LABELS: Record<RepairStatus, string> = {
+  new: 'Новая',
+  in_progress: 'В работе',
+  done: 'Выполнена'
+}
+
+/** Срочность заявки на ремонт — от низкой к очень срочной; в этом же порядке заявки идут в списке. */
+export const REPAIR_URGENCY_ORDER: RepairUrgency[] = ['low', 'normal', 'urgent']
+
+export const REPAIR_URGENCY_LABELS: Record<RepairUrgency, string> = {
+  low: 'Низкая',
+  normal: 'Средняя',
+  urgent: 'Очень срочно'
 }
 
 const MIN_PHONE_DIGITS = 10
@@ -68,7 +86,8 @@ export function todayISO(): string {
 }
 
 export function formatDate(isoDate: string): string {
-  const date = new Date(`${isoDate}T00:00:00`)
+  // Дата заказа — это день (YYYY-MM-DD); дата заявки — момент (ISO со временем), у него берём местный день.
+  const date = isoDate.includes('T') ? new Date(isoDate) : new Date(`${isoDate}T00:00:00`)
   if (Number.isNaN(date.getTime())) return isoDate
   return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
 }
@@ -94,6 +113,14 @@ const moneyFormat = new Intl.NumberFormat('ru-RU', {
 
 export function formatMoney(value: number): string {
   return moneyFormat.format(Math.round(value * 100) / 100)
+}
+
+/** «1 250,50» → 1250.5 — цена или стоимость из поля ввода. Пустая строка и мусор дают null. */
+export function parseNumber(raw: string): number | null {
+  const text = raw.trim()
+  if (!text) return null
+  const value = Number(text.replace(/\s+/g, '').replace(',', '.'))
+  return Number.isFinite(value) ? value : null
 }
 
 /** Русское склонение: plural(3, ['заказ', 'заказа', 'заказов']) → «3 заказа». */

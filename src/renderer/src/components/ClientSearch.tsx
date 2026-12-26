@@ -24,11 +24,14 @@ interface Props {
   onSelect: (client: ClientSummary) => void
   /** Вызывается, когда нажали Enter с текстом, не выбрав вариант из списка. */
   onSubmit: (raw: string) => void
+  /** Размер поля и предельная ширина: на экране заказов поле крупное. */
+  size?: 'small' | 'medium'
+  maxWidth?: number
 }
 
 const MIN_QUERY_LENGTH = 2
 
-export function ClientSearch({ ref, query, onQueryChange, onSelect, onSubmit }: Props) {
+export function ClientSearch({ ref, query, onQueryChange, onSelect, onSubmit, size = 'small', maxWidth = 460 }: Props) {
   const [options, setOptions] = useState<ClientSummary[]>([])
   const [loading, setLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -66,6 +69,7 @@ export function ClientSearch({ ref, query, onQueryChange, onSelect, onSubmit }: 
   return (
     <Autocomplete<ClientSummary, false, false, true>
       freeSolo
+      size={size}
       options={options}
       loading={loading}
       filterOptions={(x) => x}
@@ -92,7 +96,7 @@ export function ClientSearch({ ref, query, onQueryChange, onSelect, onSubmit }: 
               </Typography>
             </Box>
             <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-              {plural(option.orderCount, ['заказ', 'заказа', 'заказов'])}
+              {option.orderCount} {plural(option.orderCount, ['заказ', 'заказа', 'заказов'])}
             </Typography>
           </li>
         )
@@ -101,6 +105,7 @@ export function ClientSearch({ ref, query, onQueryChange, onSelect, onSubmit }: 
         <TextField
           {...params}
           inputRef={inputRef}
+          size={size}
           placeholder="Поиск клиента: телефон или имя"
           slotProps={{
             ...params.slotProps,
@@ -116,8 +121,8 @@ export function ClientSearch({ ref, query, onQueryChange, onSelect, onSubmit }: 
           sx={{ bgcolor: 'background.paper', borderRadius: 1.25 }}
         />
       )}
-      // Поле занимает всё свободное место в шапке, но не шире 460 px.
-      sx={{ width: '100%', maxWidth: 460 }}
+      // Поле занимает всю ширину родителя, но не больше maxWidth.
+      sx={{ width: '100%', maxWidth }}
     />
   )
 }
