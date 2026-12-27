@@ -32,7 +32,7 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** Данные клиента: имя, телефон, автомобили и итоги по заказам. Новый заказ создаётся кнопкой в блоке заказов. */
+/** Данные клиента: имя, телефон, автомобили и итоги по заказам и заявкам на ремонт. Новый заказ создаётся кнопкой в блоке заказов. */
 export function ClientCard({ client, onNotify }: Props) {
   const copyPhone = async (): Promise<void> => {
     try {
@@ -81,11 +81,23 @@ export function ClientCard({ client, onNotify }: Props) {
           )}
         </Box>
 
-        <Stack direction="row" spacing={4} sx={{ alignItems: 'center' }}>
+        {/* Итоги двумя строками: заказы, под ними заявки на ремонт. Сетка выравнивает колонки обеих строк. */}
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, auto)',
+            columnGap: 4,
+            rowGap: 2,
+            alignItems: 'center'
+          }}
+        >
           <Stat label="Заказов">{client.orderCount}</Stat>
           <Stat label="Сумма заказов">{formatMoney(client.totalSpent)}</Stat>
           <Stat label="Последний заказ">{client.lastOrderDate ? formatDate(client.lastOrderDate) : '—'}</Stat>
-        </Stack>
+          <Stat label="Заявок">{client.repairCount}</Stat>
+          <Stat label="Сумма ремонтов">{formatMoney(client.repairCostTotal)}</Stat>
+          <Stat label="Последняя заявка">{client.lastRepairDate ? formatDate(client.lastRepairDate) : '—'}</Stat>
+        </Box>
       </Box>
     </Paper>
   )

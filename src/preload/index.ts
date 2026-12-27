@@ -17,6 +17,7 @@ const api: StoreApi = {
   getCar: (vin) => invoke(IPC.getCar, vin),
   listOrders: (phone) => invoke(IPC.listOrders, phone),
   recentOrders: (limit, activeOnly) => invoke(IPC.recentOrders, limit, activeOnly),
+  getOrder: (id) => invoke(IPC.getOrder, id),
   saveOrder: (input, id) => invoke(IPC.saveOrder, input, id),
   setOrderStatus: (id, status) => invoke(IPC.setOrderStatus, id, status),
   deleteOrder: (id) => invoke(IPC.deleteOrder, id),
@@ -29,7 +30,8 @@ const api: StoreApi = {
   saveRepair: (input, id) => invoke(IPC.saveRepair, input, id),
   updateRepair: (id, patch) => invoke(IPC.updateRepair, id, patch),
   deleteRepair: (id) => invoke(IPC.deleteRepair, id),
-  printOrder: (id) => invoke(IPC.printOrder, id)
+  printOrder: (id) => invoke(IPC.printOrder, id),
+  printRepair: (id) => invoke(IPC.printRepair, id)
 }
 
 contextBridge.exposeInMainWorld('api', api)

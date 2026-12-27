@@ -12,9 +12,10 @@ function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   })
 }
 
-// Окну печати нужны только его заказ и действия с документом — остальной API приложения сюда не попадает.
+// Окну печати нужны только его документ и действия с ним — остальной API приложения сюда не попадает.
 const api: PrintApi = {
   getOrder: (id) => invoke(IPC.printGetOrder, id),
+  getRepair: (id) => invoke(IPC.printGetRepair, id),
   print: () => invoke(IPC.printPrint),
   savePdf: () => invoke(IPC.printSavePdf),
   close: () => ipcRenderer.send(IPC.printClose)

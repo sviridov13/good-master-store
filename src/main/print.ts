@@ -2,9 +2,10 @@ import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { printableTitle } from '@shared/format'
 import { IPC } from '@shared/ipc'
 import type { IpcResult } from '@shared/ipc'
-import type { Order, PrintOutcome, SavePdfOutcome } from '@shared/types'
+import type { PrintableKind, PrintOutcome, SavePdfOutcome } from '@shared/types'
 import { readId } from './ipc'
 import { restrictNavigation } from './navigation'
 import { ValidationError, type StoreRepository } from './repository'
@@ -18,12 +19,16 @@ const PRINT_OPTIONS = { silent: false, printBackground: true, color: true, pageS
 const PDF_OPTIONS = { printBackground: true, preferCSSPageSize: true }
 
 let printWindow: BrowserWindow | null = null
-let currentOrderId: number | null = null
+/** Какой документ сейчас открыт в окне печати — по нему называется файл при сохранении в PDF. */
+let current: { kind: PrintableKind; id: number } | null = null
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
-/** Открывает окно печати с заказом. Если оно уже открыто — переводит на этот заказ. */
-export async function printOrder(orderId: number, parent: BrowserWindow | null): Promise<void> {
+/**
+ * Открывает окно печати с документом — заказом или заявкой на ремонт. Какой именно — страница узнаёт
+ * из адреса. Если окно уже открыто — переводит на этот документ.
+ */
+export async function printDocument(kind: PrintableKind, id: number, parent: BrowserWindow | null): Promise<void> {
   if (!printWindow || printWindow.isDestroyed()) {
     // Лист A4 выше большинства экранов: окно не выше рабочего стола, лист прокручивается.
     const { height: screenHeight } = screen.getPrimaryDisplay().workAreaSize
@@ -44,17 +49,18 @@ export async function printOrder(orderId: number, parent: BrowserWindow | null):
     restrictNavigation(win)
     win.on('closed', () => {
       printWindow = null
-      currentOrderId = null
+      current = null
     })
     printWindow = win
   }
 
-  currentOrderId = orderId
+  current = { kind, id }
   const win = printWindow
   const rendererUrl = process.env.ELECTRON_RENDERER_URL
-  if (rendererUrl) await win.loadURL(`${rendererUrl}/print.html?id=${orderId}`)
-  else await win.loadFile(PRINT_PAGE, { query: { id: String(orderId) } })
-  // Заголовок окну задаёт сама страница — по номеру заказа; он же уходит в колонтитул при печати.
+  const query = `kind=${kind}&id=${id}`
+  if (rendererUrl) await win.loadURL(`${rendererUrl}/print.html?${query}`)
+  else await win.loadFile(PRINT_PAGE, { query: { kind, id: String(id) } })
+  // Заголовок окну задаёт сама страница — по названию документа; он же уходит в колонтитул при печати.
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
@@ -77,13 +83,21 @@ async function guarded(run: () => Promise<IpcResult<unknown>>): Promise<IpcResul
 
 /**
  * Обработчики печати. Каждому окну доступно только своё: главное окно может открыть печать
- * заказа, окно печати — получить свой заказ, напечатать его и закрыться.
+ * заказа, окно печати — получить свой документ, напечатать его и закрыться.
  */
 export function registerPrintIpc(repo: StoreRepository, getMainWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC.printOrder, (event: IpcMainInvokeEvent, id: unknown) =>
     guarded(async () => {
       if (!isSender(event, getMainWindow())) throw new Error('Печать недоступна из этого окна')
-      await printOrder(readId(id), getMainWindow())
+      await printDocument('order', readId(id), getMainWindow())
+      return { ok: true, data: undefined }
+    })
+  )
+
+  ipcMain.handle(IPC.printRepair, (event: IpcMainInvokeEvent, id: unknown) =>
+    guarded(async () => {
+      if (!isSender(event, getMainWindow())) throw new Error('Печать недоступна из этого окна')
+      await printDocument('repair', readId(id, 'заявки'), getMainWindow())
       return { ok: true, data: undefined }
     })
   )
@@ -94,6 +108,15 @@ export function registerPrintIpc(repo: StoreRepository, getMainWindow: () => Bro
       const order = await repo.getOrder(readId(id))
       if (!order) throw new ValidationError('Заказ не найден — возможно, он уже удалён')
       return { ok: true, data: order }
+    })
+  )
+
+  ipcMain.handle(IPC.printGetRepair, (event: IpcMainInvokeEvent, id: unknown) =>
+    guarded(async () => {
+      if (!isSender(event, printWindow)) throw new Error('Заявка доступна только в окне печати')
+      const repair = await repo.getRepair(readId(id, 'заявки'))
+      if (!repair) throw new ValidationError('Заявка не найдена — возможно, она уже удалена')
+      return { ok: true, data: repair }
     })
   )
 
@@ -117,10 +140,10 @@ export function registerPrintIpc(repo: StoreRepository, getMainWindow: () => Bro
       const win = printWindow
       if (!isSender(event, win)) throw new Error('Сохранение доступно только из окна печати')
       const { canceled, filePath } = await dialog.showSaveDialog(win, {
-        title: 'Сохранить заказ в PDF',
+        title: 'Сохранить документ в PDF',
         defaultPath: path.join(
           app.getPath('downloads'),
-          currentOrderId === null ? 'Заказ.pdf' : `Заказ № ${currentOrderId}.pdf`
+          current === null ? 'Документ.pdf' : `${printableTitle(current.kind, current.id)}.pdf`
         ),
         filters: [{ name: 'PDF', extensions: ['pdf'] }]
       })

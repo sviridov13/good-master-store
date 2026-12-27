@@ -22,11 +22,13 @@ interface Props {
   /** Меняется, когда заказы могли измениться, — список перечитывается. */
   refreshKey: number
   onPick: (row: OrderSummary) => void
+  /** Открывает окно печати заказа — по значку принтера в строке списка. */
+  onPrint: (row: OrderSummary) => void
   onNewOrder: () => void
 }
 
 /** Последние активные заказы — рабочая очередь магазина. По умолчанию только заказы в работе. */
-export function OrdersBoard({ refreshKey, onPick, onNewOrder }: Props) {
+export function OrdersBoard({ refreshKey, onPick, onPrint, onNewOrder }: Props) {
   const [mode, setMode] = useState<Mode>('active')
   // null, пока список не загрузился, — чтобы не мигнуло «заказов нет».
   const [rows, setRows] = useState<OrderSummary[] | null>(null)
@@ -64,7 +66,7 @@ export function OrdersBoard({ refreshKey, onPick, onNewOrder }: Props) {
                 ? count > 0
                   ? `${count} ${plural(count, ['заказ', 'заказа', 'заказов'])} в работе: новые, заказанные у поставщика и прибывшие`
                   : 'Заказы в работе появятся здесь — как только вы создадите заказ.'
-                : `Последшие ${LIMITS.all} заказов — чтобы быстро открыть клиента.`}
+                : `Последние ${LIMITS.all} заказов — щёлкните по заказу, чтобы открыть его.`}
             </Typography>
           </Box>
           <ToggleButtonGroup
@@ -104,6 +106,7 @@ export function OrdersBoard({ refreshKey, onPick, onNewOrder }: Props) {
         <RecentOrders
           rows={rows}
           onPick={onPick}
+          onPrint={onPrint}
           onNewOrder={onNewOrder}
           emptyTitle={active ? 'Активных заказов нет' : 'Заказов пока нет'}
           emptyText={

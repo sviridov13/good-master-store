@@ -6,6 +6,7 @@ export const IPC = {
   getCar: 'cars:get',
   listOrders: 'orders:list',
   recentOrders: 'orders:recent',
+  getOrder: 'orders:get',
   saveOrder: 'orders:save',
   setOrderStatus: 'orders:setStatus',
   deleteOrder: 'orders:delete',
@@ -19,7 +20,9 @@ export const IPC = {
   updateRepair: 'repairs:update',
   deleteRepair: 'repairs:delete',
   printOrder: 'orders:print',
+  printRepair: 'repairs:print',
   printGetOrder: 'print:getOrder',
+  printGetRepair: 'print:getRepair',
   printPrint: 'print:print',
   printSavePdf: 'print:savePdf',
   printClose: 'print:close'

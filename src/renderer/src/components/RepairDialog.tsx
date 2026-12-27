@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PrintIcon from '@mui/icons-material/Print'
 import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
@@ -11,6 +12,7 @@ import InputAdornment from '@mui/material/InputAdornment'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import {
   formatPhone,
@@ -22,7 +24,7 @@ import {
   REPAIR_URGENCY_LABELS,
   REPAIR_URGENCY_ORDER
 } from '@shared/format'
-import type { ClientSummary, Repair, RepairStatus, RepairUrgency } from '@shared/types'
+import type { ClientSummary, Repair, RepairInput, RepairStatus, RepairUrgency } from '@shared/types'
 import { api, errorMessage } from '@renderer/lib/api'
 import { useDebouncedValue } from '@renderer/lib/hooks'
 
@@ -39,6 +41,8 @@ interface Props {
   request: RepairDialogRequest
   onClose: () => void
   onSaved: (repair: Repair, created: boolean) => void
+  /** Открывает окно печати заявки — то же, что кнопка на карточке заявки. */
+  onPrint: (repair: Repair) => void
 }
 
 interface Draft {
@@ -46,6 +50,7 @@ interface Draft {
   clientName: string
   deviceName: string
   description: string
+  workDone: string
   cost: string
   status: RepairStatus
   urgency: RepairUrgency
@@ -61,6 +66,7 @@ function createDraft(request: RepairDialogRequest): Draft {
       clientName: repair.clientName,
       deviceName: repair.deviceName,
       description: repair.description,
+      workDone: repair.workDone,
       // Нулевую стоимость показываем пустой — это необязательное поле.
       cost: repair.cost ? String(repair.cost) : '',
       status: repair.status,
@@ -73,6 +79,7 @@ function createDraft(request: RepairDialogRequest): Draft {
     clientName: '',
     deviceName: '',
     description: '',
+    workDone: '',
     cost: '',
     status: 'new',
     urgency: 'normal'
@@ -90,8 +97,37 @@ function validateDraft(draft: Draft): string | null {
   return null
 }
 
-/** Форма заявки на ремонт: клиент, техника, неисправность, стоимость, статус и срочность. Клиент создаётся по ходу дела. */
-export function RepairDialog({ request, onClose, onSaved }: Props) {
+/** Данные формы в том виде, в каком заявка хранится в базе. */
+function buildInput(draft: Draft): RepairInput {
+  return {
+    clientPhone: normalizePhone(draft.clientPhone),
+    clientName: draft.clientName.trim(),
+    deviceName: draft.deviceName.trim(),
+    description: draft.description.trim(),
+    workDone: draft.workDone.trim(),
+    cost: parseNumber(draft.cost) ?? 0,
+    status: draft.status,
+    urgency: draft.urgency
+  }
+}
+
+/** Отличается ли заполненная форма от сохранённой заявки. */
+function isChanged(input: RepairInput, repair: Repair): boolean {
+  // Стоимость сравниваем с точностью до копеек — с такой слой данных её и хранит.
+  return (
+    input.clientPhone !== normalizePhone(repair.clientPhone) ||
+    input.clientName !== repair.clientName ||
+    input.deviceName !== repair.deviceName ||
+    input.description !== repair.description ||
+    input.workDone !== repair.workDone ||
+    Math.round(input.cost * 100) / 100 !== repair.cost ||
+    input.status !== repair.status ||
+    input.urgency !== repair.urgency
+  )
+}
+
+/** Форма заявки на ремонт: клиент, техника, неисправность, что сделано, стоимость, статус и срочность. Клиент создаётся по ходу дела. */
+export function RepairDialog({ request, onClose, onSaved, onPrint }: Props) {
   const editing = request.repair ?? null
   const [draft, setDraft] = useState<Draft>(() => createDraft(request))
   const [clientOptions, setClientOptions] = useState<ClientSummary[]>([])
@@ -148,19 +184,40 @@ export function RepairDialog({ request, onClose, onSaved }: Props) {
     setSaving(true)
     setError(null)
     try {
-      const saved = await api.saveRepair(
-        {
-          clientPhone: draft.clientPhone,
-          clientName: draft.clientName.trim(),
-          deviceName: draft.deviceName.trim(),
-          description: draft.description.trim(),
-          cost: parseNumber(draft.cost) ?? 0,
-          status: draft.status,
-          urgency: draft.urgency
-        },
-        editing?.id
-      )
+      const saved = await api.saveRepair(buildInput(draft), editing?.id)
       onSaved(saved, !editing)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Окно печати читает заявку из базы, поэтому правки в форме сначала сохраняем — иначе в документ
+  // ушло бы старое. Без правок заявку не трогаем: сохранение меняло бы дату изменения заявки.
+  const handlePrint = async (): Promise<void> => {
+    if (!editing) return
+    const input = buildInput(draft)
+    const changed = isChanged(input, editing)
+    if (changed) {
+      const problem = validateDraft(draft)
+      if (problem) {
+        setError(problem)
+        return
+      }
+    }
+
+    setSaving(true)
+    setError(null)
+    try {
+      if (changed) {
+        const saved = await api.saveRepair(input, editing.id)
+        onSaved(saved, false)
+        onPrint(saved)
+      } else {
+        onClose()
+        onPrint(editing)
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -174,20 +231,24 @@ export function RepairDialog({ request, onClose, onSaved }: Props) {
       onClose={saving ? undefined : onClose}
       maxWidth="sm"
       fullWidth
+      scroll="paper"
       aria-labelledby="repair-dialog-title"
     >
-      {/* Enter в однострочном поле отправляет форму, в описании — переносит строку (Ctrl+Enter отправляет).
-          Штатная проверка required выключена: ошибка показывается внутри формы, как и в остальных диалогах. */}
+      {/* Enter в однострочном поле отправляет форму, в многострочном — переносит строку.
+          Штатная проверка required выключена: ошибка показывается внутри формы, как и в остальных диалогах.
+          Форма — колонка на всю высоту: заголовок и кнопки остаются на месте, прокручивается только содержимое. */}
       <form
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
           void handleSubmit()
         }}
+        style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }}
       >
         <DialogTitle id="repair-dialog-title">{editing ? `Заявка № ${editing.id}` : 'Новая заявка на ремонт'}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2}>
+        <DialogContent dividers>
+          {/* Отступ сверху — подпись «Телефон» всегда поднята над полем и без него обрезается краем содержимого. */}
+          <Stack spacing={2} sx={{ pt: 1.5 }}>
             {error && <Alert severity="error">{error}</Alert>}
             <Box sx={TWO_COLUMNS}>
               <Autocomplete<ClientSummary, false, false, true>
@@ -256,6 +317,16 @@ export function RepairDialog({ request, onClose, onSaved }: Props) {
               maxRows={8}
               placeholder="Что случилось — со слов клиента"
             />
+            {/* Необязательное: заполняется, когда работа выполнена. */}
+            <TextField
+              label="Что было сделано"
+              value={draft.workDone}
+              onChange={(event) => patch({ workDone: event.target.value })}
+              multiline
+              minRows={3}
+              maxRows={8}
+              placeholder="Какие работы провели — заполните по завершении"
+            />
             <Box sx={TWO_COLUMNS}>
               <TextField
                 select
@@ -298,6 +369,22 @@ export function RepairDialog({ request, onClose, onSaved }: Props) {
           </Stack>
         </DialogContent>
         <DialogActions>
+          {editing && (
+            // Обёртка нужна, чтобы подсказка показывалась и на отключенной кнопке.
+            <Tooltip title="Откроет окно печати; изменения сохранятся">
+              <span>
+                <Button
+                  type="button"
+                  onClick={() => void handlePrint()}
+                  disabled={saving}
+                  startIcon={<PrintIcon />}
+                  sx={{ mr: 1 }}
+                >
+                  Печать
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <Button onClick={onClose} disabled={saving} color="inherit">
             Отмена
           </Button>

@@ -22,6 +22,10 @@ export interface Client extends ClientSummary {
   cars: Car[]
   /** Сумма заказов без учёта отменённых. */
   totalSpent: number
+  /** Сумма стоимости ремонта по всем заявкам клиента. */
+  repairCostTotal: number
+  /** Дата последней заявки на ремонт (YYYY-MM-DD) или null, если заявок нет. */
+  lastRepairDate: string | null
 }
 
 /**
@@ -124,6 +128,8 @@ export interface RepairInput {
   deviceName: string
   /** Описание неисправности. */
   description: string
+  /** Что было сделано — какие работы провели; пусто, пока работы не описаны. */
+  workDone: string
   /** Стоимость ремонта; 0 — пока не указана. */
   cost: number
   status: RepairStatus
@@ -137,6 +143,7 @@ export interface Repair {
   clientName: string
   deviceName: string
   description: string
+  workDone: string
   cost: number
   status: RepairStatus
   urgency: RepairUrgency
@@ -155,6 +162,8 @@ export interface StoreApi {
   listOrders(phone: string): Promise<Order[]>
   /** Последние заказы. С activeOnly — только в работе: не выданные и не отменённые. */
   recentOrders(limit?: number, activeOnly?: boolean): Promise<OrderSummary[]>
+  /** Заказ целиком, с составом; null, если заказа с таким номером нет. */
+  getOrder(id: number): Promise<Order | null>
   /** Создаёт заказ или, если передан id, обновляет существующий. */
   saveOrder(input: OrderInput, id?: number): Promise<Order>
   setOrderStatus(id: number, status: OrderStatus): Promise<Order>
@@ -179,7 +188,12 @@ export interface StoreApi {
   deleteRepair(id: number): Promise<void>
   /** Открывает окно печати с документом заказа. */
   printOrder(id: number): Promise<void>
+  /** Открывает окно печати с документом заявки на ремонт. */
+  printRepair(id: number): Promise<void>
 }
+
+/** Что печатают: заказ запчастей или заявку на ремонт. */
+export type PrintableKind = 'order' | 'repair'
 
 /** Итог отправки документа на принтер. */
 export type PrintOutcome =
@@ -197,6 +211,8 @@ export type SavePdfOutcome =
 export interface PrintApi {
   /** Заказ, который печатают. */
   getOrder(id: number): Promise<Order>
+  /** Заявка на ремонт, которую печатают. */
+  getRepair(id: number): Promise<Repair>
   /** Открывает системный диалог печати. */
   print(): Promise<PrintOutcome>
   /** Предлагает выбрать файл и сохраняет документ в PDF. */

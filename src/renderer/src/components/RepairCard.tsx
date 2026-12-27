@@ -1,6 +1,7 @@
 import DeleteIcon from '@mui/icons-material/Delete'
 import EditIcon from '@mui/icons-material/Edit'
 import HandymanIcon from '@mui/icons-material/Handyman'
+import PrintIcon from '@mui/icons-material/Print'
 import Box from '@mui/material/Box'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
@@ -22,13 +23,14 @@ interface Props {
   onDelete: (repair: Repair) => void
   onStatusChange: (repair: Repair, status: RepairStatus) => void
   onUrgencyChange: (repair: Repair, urgency: RepairUrgency) => void
+  onPrint: (repair: Repair) => void
 }
 
 /**
- * Карточка заявки на ремонт в карточке клиента: техника, неисправность и стоимость.
- * Статус и срочность меняются прямо в карточке — как статус заказа.
+ * Карточка заявки на ремонт в карточке клиента: техника, неисправность, что сделано и стоимость.
+ * Статус и срочность меняются прямо в карточке — как статус заказа. В документ для печати они не входят.
  */
-export function RepairCard({ repair, onEdit, onDelete, onStatusChange, onUrgencyChange }: Props) {
+export function RepairCard({ repair, onEdit, onDelete, onStatusChange, onUrgencyChange, onPrint }: Props) {
   // Очень срочную заявку должно быть видно с любого места списка: красная рамка и подкраска.
   const urgent = repair.urgency === 'urgent'
   return (
@@ -77,6 +79,11 @@ export function RepairCard({ repair, onEdit, onDelete, onStatusChange, onUrgency
               render={(urgency) => <RepairUrgencyChip urgency={urgency} />}
               onChange={(urgency) => onUrgencyChange(repair, urgency)}
             />
+            <Tooltip title="Печать заявки">
+              <IconButton size="small" onClick={() => onPrint(repair)} aria-label={`Печать заявки ${repair.id}`}>
+                <PrintIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <Tooltip title="Изменить заявку">
               <IconButton size="small" onClick={() => onEdit(repair)} aria-label={`Изменить заявку ${repair.id}`}>
                 <EditIcon fontSize="small" />
@@ -101,6 +108,15 @@ export function RepairCard({ repair, onEdit, onDelete, onStatusChange, onUrgency
           </Box>{' '}
           {repair.description}
         </Typography>
+        {/* Строка появляется, когда работы описали, — пустую строку в карточке не показываем. */}
+        {repair.workDone && (
+          <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>
+            <Box component="span" sx={{ fontWeight: 700 }}>
+              Что было сделано:
+            </Box>{' '}
+            {repair.workDone}
+          </Typography>
+        )}
 
         <Stack direction="row" spacing={1} sx={{ mt: 1.5, justifyContent: 'flex-end', alignItems: 'baseline' }}>
           <Typography variant="body2" color="text.secondary">

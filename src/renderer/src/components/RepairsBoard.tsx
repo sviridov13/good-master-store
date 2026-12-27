@@ -25,11 +25,13 @@ interface Props {
   /** Меняется, когда заявки могли измениться, — список перечитывается. */
   refreshKey: number
   onPick: (repair: Repair) => void
+  /** Открывает окно печати заявки — по значку принтера в строке списка. */
+  onPrint: (repair: Repair) => void
   onNewRepair: () => void
 }
 
 /** Список заявок на ремонт — рабочая очередь мастерской. По умолчанию только невыполненные, срочные сверху. */
-export function RepairsBoard({ refreshKey, onPick, onNewRepair }: Props) {
+export function RepairsBoard({ refreshKey, onPick, onPrint, onNewRepair }: Props) {
   const [mode, setMode] = useState<Mode>('active')
   const [sort, setSort] = useState<RepairSort>('urgency')
   // null, пока список не загрузился, — чтобы не мигнуло «заявок нет».
@@ -63,6 +65,7 @@ export function RepairsBoard({ refreshKey, onPick, onNewRepair }: Props) {
       row.clientName.toLowerCase().includes(needle) ||
       row.deviceName.toLowerCase().includes(needle) ||
       row.description.toLowerCase().includes(needle) ||
+      row.workDone.toLowerCase().includes(needle) ||
       (digits !== '' && row.clientPhone.includes(digits))
   )
   const count = rows?.length ?? 0
@@ -80,7 +83,7 @@ export function RepairsBoard({ refreshKey, onPick, onNewRepair }: Props) {
                 ? count > 0
                   ? `${count} ${plural(count, ['заявка', 'заявки', 'заявок'])} в работе — ещё не выполненные · ${sortNote}`
                   : 'Заявки в работе появятся здесь — как только вы примете технику в ремонт.'
-                : `Последние ${LIMITS.all} заявок — чтобы быстро открыть клиента.`}
+                : `Последние ${LIMITS.all} заявок — щёлкните по заявке, чтобы открыть её.`}
             </Typography>
           </Box>
           <ToggleButtonGroup
@@ -147,6 +150,7 @@ export function RepairsBoard({ refreshKey, onPick, onNewRepair }: Props) {
         <RecentRepairs
           rows={visible}
           onPick={onPick}
+          onPrint={onPrint}
           onNewRepair={onNewRepair}
           emptyTitle={needle ? 'Ничего не найдено' : active ? 'Активных заявок нет' : 'Заявок пока нет'}
           emptyText={

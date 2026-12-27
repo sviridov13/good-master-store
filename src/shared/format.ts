@@ -1,4 +1,4 @@
-import type { OrderStatus, RepairStatus, RepairUrgency } from './types'
+import type { OrderStatus, PrintableKind, RepairStatus, RepairUrgency } from './types'
 
 export const STATUS_ORDER: OrderStatus[] = ['new', 'ordered', 'arrived', 'done', 'cancelled']
 
@@ -154,4 +154,9 @@ export function parseQuantity(raw: string): number | null {
 /** Количество запчастей на складе — целое число от 1. */
 export function isValidStockQuantity(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_STOCK_QUANTITY
+}
+
+/** Название печатного документа. Им подписаны окно печати и лист, а для PDF — ещё и имя файла. */
+export function printableTitle(kind: PrintableKind, id: number): string {
+  return kind === 'repair' ? `Заявка на ремонт № ${id}` : `Заказ № ${id}`
 }

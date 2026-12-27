@@ -9,18 +9,39 @@ import CircularProgress from '@mui/material/CircularProgress'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import type { Order } from '@shared/types'
+import { printableTitle } from '@shared/format'
+import type { Order, PrintableKind, Repair } from '@shared/types'
 import { errorMessage } from '@renderer/lib/api'
 import { OrderDocument } from './OrderDocument'
+import { RepairDocument } from './RepairDocument'
 
 interface Notice {
   severity: 'success' | 'error'
   text: string
 }
 
-/** Окно печати: документ заказа и действия с ним — напечатать или сохранить в PDF. */
+/** Загруженный документ вместе с его видом. */
+type Loaded = { kind: 'order'; order: Order } | { kind: 'repair'; repair: Repair }
+
+/** Заголовок окна, пока документ не загрузился. */
+const LOADING_TITLE: Record<PrintableKind, string> = { order: 'Печать заказа', repair: 'Печать заявки' }
+
+/** Что написать, когда документ ушёл на принтер. */
+const PRINTED_NOTICE: Record<PrintableKind, string> = {
+  order: 'Заказ отправлен на печать',
+  repair: 'Заявка отправлена на печать'
+}
+
+/** Что печатать — из адреса страницы. Без явного вида считается заказ. */
+function readTarget(): { kind: PrintableKind; id: number } {
+  const params = new URLSearchParams(window.location.search)
+  return { kind: params.get('kind') === 'repair' ? 'repair' : 'order', id: Number(params.get('id')) }
+}
+
+/** Окно печати: документ — заказ или заявка на ремонт — и действия с ним: напечатать или сохранить в PDF. */
 export function PrintApp() {
-  const [order, setOrder] = useState<Order | null>(null)
+  const [target] = useState(readTarget)
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState<'print' | 'pdf' | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -30,12 +51,14 @@ export function PrintApp() {
       setProblem('Печать доступна только из приложения')
       return
     }
-    const id = Number(new URLSearchParams(window.location.search).get('id'))
     let cancelled = false
-    window.printApi
-      .getOrder(id)
-      .then((loaded) => {
-        if (!cancelled) setOrder(loaded)
+    const request =
+      target.kind === 'repair'
+        ? window.printApi.getRepair(target.id).then((repair): Loaded => ({ kind: 'repair', repair }))
+        : window.printApi.getOrder(target.id).then((order): Loaded => ({ kind: 'order', order }))
+    request
+      .then((result) => {
+        if (!cancelled) setLoaded(result)
       })
       .catch((err: unknown) => {
         if (!cancelled) setProblem(errorMessage(err))
@@ -43,33 +66,37 @@ export function PrintApp() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [target])
 
   // Заголовок страницы попадает в колонтитул, если он включён в системном диалоге печати.
+  const title = loaded ? printableTitle(target.kind, loaded.kind === 'order' ? loaded.order.id : loaded.repair.id) : LOADING_TITLE[target.kind]
   useEffect(() => {
-    document.title = order ? `Заказ № ${order.id}` : 'Печать заказа'
-  }, [order])
+    document.title = title
+  }, [title])
 
-  const run = useCallback(async (action: 'print' | 'pdf'): Promise<void> => {
-    if (!window.printApi) return
-    setBusy(action)
-    setNotice(null)
-    try {
-      if (action === 'print') {
-        const outcome = await window.printApi.print()
-        if (outcome.status === 'printed') setNotice({ severity: 'success', text: 'Заказ отправлен на печать' })
-        else if (outcome.status === 'failed') setNotice({ severity: 'error', text: outcome.error })
-      } else {
-        const outcome = await window.printApi.savePdf()
-        if (outcome.status === 'saved') setNotice({ severity: 'success', text: `Сохранено: ${outcome.filePath}` })
-        else if (outcome.status === 'failed') setNotice({ severity: 'error', text: outcome.error })
+  const run = useCallback(
+    async (action: 'print' | 'pdf'): Promise<void> => {
+      if (!window.printApi) return
+      setBusy(action)
+      setNotice(null)
+      try {
+        if (action === 'print') {
+          const outcome = await window.printApi.print()
+          if (outcome.status === 'printed') setNotice({ severity: 'success', text: PRINTED_NOTICE[target.kind] })
+          else if (outcome.status === 'failed') setNotice({ severity: 'error', text: outcome.error })
+        } else {
+          const outcome = await window.printApi.savePdf()
+          if (outcome.status === 'saved') setNotice({ severity: 'success', text: `Сохранено: ${outcome.filePath}` })
+          else if (outcome.status === 'failed') setNotice({ severity: 'error', text: outcome.error })
+        }
+      } catch (err) {
+        setNotice({ severity: 'error', text: errorMessage(err) })
+      } finally {
+        setBusy(null)
       }
-    } catch (err) {
-      setNotice({ severity: 'error', text: errorMessage(err) })
-    } finally {
-      setBusy(null)
-    }
-  }, [])
+    },
+    [target.kind]
+  )
 
   // Ctrl/Cmd+P — печать.
   useEffect(() => {
@@ -101,16 +128,16 @@ export function PrintApp() {
       >
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
           <Typography variant="subtitle1" noWrap sx={{ mr: 'auto' }}>
-            {order ? `Заказ № ${order.id}` : 'Печать заказа'}
+            {title}
           </Typography>
-          <Button startIcon={<PictureAsPdfIcon />} onClick={() => void run('pdf')} disabled={!order || busy !== null}>
+          <Button startIcon={<PictureAsPdfIcon />} onClick={() => void run('pdf')} disabled={!loaded || busy !== null}>
             Сохранить PDF…
           </Button>
           <Button
             variant="contained"
             startIcon={<PrintIcon />}
             onClick={() => void run('print')}
-            disabled={!order || busy !== null}
+            disabled={!loaded || busy !== null}
           >
             Печать…
           </Button>
@@ -133,12 +160,13 @@ export function PrintApp() {
             {problem}
           </Alert>
         )}
-        {order === null && !problem && (
+        {loaded === null && !problem && (
           <Stack sx={{ alignItems: 'center', py: 12 }}>
             <CircularProgress size={26} />
           </Stack>
         )}
-        {order && <OrderDocument order={order} />}
+        {loaded?.kind === 'order' && <OrderDocument order={loaded.order} />}
+        {loaded?.kind === 'repair' && <RepairDocument repair={loaded.repair} />}
       </Box>
     </Box>
   )

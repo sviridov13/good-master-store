@@ -1,11 +1,25 @@
 import { createTheme } from '@mui/material/styles'
 import type { Theme } from '@mui/material/styles'
+import type { CSSProperties } from 'react'
 
 export type ColorMode = 'light' | 'dark'
 
 /** Для телефонов, VIN и артикулов — чтобы цифры не «плясали». */
 export const MONO_FONT_FAMILY =
   '"SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", Menlo, monospace'
+
+/** Текст, невидимый на экране, но читаемый программами чтения с экрана, — для колонок без видимого заголовка. */
+export const SCREEN_READER_ONLY_STYLE: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0
+}
 
 /** Тёмные тона поверхностей взяты из Material Design 3 (surface container). */
 const surfaces = {

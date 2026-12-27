@@ -35,6 +35,7 @@ export function registerIpc(repo: StoreRepository): void {
   handle(IPC.recentOrders, (limit: unknown, activeOnly: unknown) =>
     repo.recentOrders(Number(limit) || 15, activeOnly === true)
   )
+  handle(IPC.getOrder, (id: unknown) => repo.getOrder(readId(id)))
   handle(IPC.saveOrder, (input: unknown, id: unknown) =>
     repo.saveOrder(input, id === undefined || id === null ? undefined : readId(id))
   )

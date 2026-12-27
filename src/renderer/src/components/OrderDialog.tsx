@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/Delete'
+import PrintIcon from '@mui/icons-material/Print'
 import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
@@ -16,6 +17,7 @@ import InputAdornment from '@mui/material/InputAdornment'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import {
   formatMoney,
@@ -49,6 +51,8 @@ interface Props {
   request: OrderDialogRequest | null
   onClose: () => void
   onSaved: (order: Order, created: boolean) => void
+  /** Открывает окно печати заказа — то же, что кнопка на карточке заказа. */
+  onPrint: (order: Order) => void
 }
 
 interface DraftItem {
@@ -132,6 +136,48 @@ function isFilled(item: DraftItem): boolean {
   return Boolean(item.partNumber.trim() || item.partName.trim())
 }
 
+/** Данные формы в том виде, в каком заказ хранится в базе. */
+function buildInput(draft: Draft): OrderInput {
+  return {
+    clientPhone: normalizePhone(draft.clientPhone),
+    clientName: draft.clientName.trim(),
+    carVin: normalizeVin(draft.carVin),
+    carName: draft.carName.trim(),
+    status: draft.status,
+    orderDate: draft.orderDate,
+    comment: draft.comment.trim(),
+    items: draft.items
+      .filter(isFilled)
+      .map((item) => ({
+        partNumber: normalizePartNumber(item.partNumber),
+        partName: item.partName.trim(),
+        quantity: parseNumber(item.quantity) ?? 1,
+        price: parseNumber(item.price) ?? 0
+      }))
+  }
+}
+
+/** Отличается ли заполненная форма от сохранённого заказа. */
+function isChanged(input: OrderInput, order: Order): boolean {
+  const sameOrder =
+    input.clientPhone === normalizePhone(order.clientPhone) &&
+    input.clientName === order.clientName &&
+    input.carVin === normalizeVin(order.carVin) &&
+    input.carName === order.carName &&
+    input.status === order.status &&
+    input.orderDate === order.orderDate &&
+    input.comment === order.comment
+  if (!sameOrder || input.items.length !== order.items.length) return true
+  // Артикул сравниваем без учёта регистра и лишних пробелов — как слой данных.
+  return input.items.some(
+    (item, index) =>
+      item.partNumber !== normalizePartNumber(order.items[index].partNumber) ||
+      item.partName !== order.items[index].partName ||
+      item.quantity !== order.items[index].quantity ||
+      item.price !== order.items[index].price
+  )
+}
+
 function validateDraft(draft: Draft): string | null {
   if (!isValidPhone(normalizePhone(draft.clientPhone))) return 'Укажите корректный номер телефона клиента'
   if (!isValidVin(normalizeVin(draft.carVin))) return 'VIN должен состоять из 17 латинских букв и цифр'
@@ -170,7 +216,7 @@ function Section({ title, action }: { title: string; action?: ReactNode }) {
 const TWO_COLUMNS = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } } as const
 
 /** Форма заказа: клиент → автомобиль → состав. Клиент, автомобиль и запчасти создаются по ходу дела. */
-export function OrderDialog({ request, onClose, onSaved }: Props) {
+export function OrderDialog({ request, onClose, onSaved, onPrint }: Props) {
   const open = request !== null
   const editing = request?.order ?? null
 
@@ -322,29 +368,45 @@ export function OrderDialog({ request, onClose, onSaved }: Props) {
       return
     }
 
-    const input: OrderInput = {
-      clientPhone: draft.clientPhone,
-      clientName: draft.clientName.trim(),
-      carVin: draft.carVin,
-      carName: draft.carName.trim(),
-      status: draft.status,
-      orderDate: draft.orderDate,
-      comment: draft.comment.trim(),
-      items: draft.items
-        .filter(isFilled)
-        .map((item) => ({
-          partNumber: item.partNumber.trim(),
-          partName: item.partName.trim(),
-          quantity: parseNumber(item.quantity) ?? 1,
-          price: parseNumber(item.price) ?? 0
-        }))
-    }
+    const input = buildInput(draft)
 
     setSaving(true)
     setError(null)
     try {
       const saved = editing ? await api.saveOrder(input, editing.id) : await api.saveOrder(input)
       onSaved(saved, !editing)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Окно печати читает заказ из базы, поэтому правки в форме сначала сохраняем — иначе в документ
+  // ушло бы старое. Без правок заказ не трогаем: сохранение меняло бы дату изменения заказа.
+  const handlePrint = async (): Promise<void> => {
+    if (!editing) return
+    const input = buildInput(draft)
+    const changed = isChanged(input, editing)
+    if (changed) {
+      const problem = validateDraft(draft)
+      if (problem) {
+        setError(problem)
+        return
+      }
+    }
+
+    setSaving(true)
+    setError(null)
+    try {
+      if (changed) {
+        const saved = await api.saveOrder(input, editing.id)
+        onSaved(saved, false)
+        onPrint(saved)
+      } else {
+        onClose()
+        onPrint(editing)
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -660,6 +722,21 @@ export function OrderDialog({ request, onClose, onSaved }: Props) {
         <Typography variant="body2" color="text.secondary" sx={{ mr: 'auto' }}>
           Итого: <b>{formatMoney(total)}</b>
         </Typography>
+        {editing && (
+          // Обёртка нужна, чтобы подсказка показывалась и на отключенной кнопке.
+          <Tooltip title="Откроет окно печати; изменения сохранятся">
+            <span>
+              <Button
+                onClick={() => void handlePrint()}
+                disabled={saving}
+                startIcon={<PrintIcon />}
+                sx={{ mr: 1 }}
+              >
+                Печать
+              </Button>
+            </span>
+          </Tooltip>
+        )}
         <Button onClick={onClose} disabled={saving} color="inherit">
           Отмена
         </Button>

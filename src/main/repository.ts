@@ -126,6 +126,11 @@ CREATE INDEX idx_repairs_client ON repairs(client_phone);
   `
 ALTER TABLE repairs ADD COLUMN status  TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'done'));
 ALTER TABLE repairs ADD COLUMN urgency TEXT NOT NULL DEFAULT 'normal' CHECK (urgency IN ('low', 'normal', 'urgent'));
+`,
+
+  // 6 — заявки на ремонт: описание выполненных работ. У прежних заявок оно пустое.
+  `
+ALTER TABLE repairs ADD COLUMN work_done TEXT NOT NULL DEFAULT '';
 `
 ]
 
@@ -169,6 +174,7 @@ interface RepairRow {
   client_name: string | null
   device_name: string
   description: string
+  work_done: string
   cost: number
   status: RepairStatus
   urgency: RepairUrgency
@@ -217,6 +223,7 @@ const toRepair = (row: RepairRow): Repair => ({
   clientName: row.client_name ?? '',
   deviceName: row.device_name,
   description: row.description,
+  workDone: row.work_done,
   cost: row.cost,
   status: row.status,
   urgency: row.urgency,
@@ -311,6 +318,9 @@ function validateRepairInput(input: unknown): RepairInput {
   const description = readText(raw.description, 2000)
   if (!description) throw new ValidationError('Опишите неисправность')
 
+  // Что было сделано, — необязательное поле: его заполняют по завершении работы.
+  const workDone = readText(raw.workDone, 4000, 'заявки')
+
   // Стоимость необязательна: пустое значение сохраняется как 0.
   const cost = raw.cost === '' || raw.cost === null || raw.cost === undefined ? 0 : Number(raw.cost)
   if (!Number.isFinite(cost) || cost < 0 || cost > 1e9) {
@@ -328,6 +338,7 @@ function validateRepairInput(input: unknown): RepairInput {
     clientName: readText(raw.clientName, 120),
     deviceName,
     description,
+    workDone,
     cost: round2(cost),
     status,
     urgency
@@ -367,7 +378,7 @@ const ORDER_SELECT = `
 `
 
 const REPAIR_SELECT = `
-  SELECT r.id, r.client_phone, c.name AS client_name, r.device_name, r.description, r.cost,
+  SELECT r.id, r.client_phone, c.name AS client_name, r.device_name, r.description, r.work_done, r.cost,
          r.status, r.urgency, r.created_at, r.updated_at
   FROM repairs r
   JOIN clients c ON c.phone = r.client_phone
@@ -480,6 +491,8 @@ export class StoreRepository {
       repair_count: number
       total_spent: number | null
       last_order_date: string | null
+      repair_cost_total: number | null
+      last_repair_date: string | null
     }>(
       `SELECT COUNT(*)                              AS order_count,
               (SELECT COUNT(*) FROM repairs r WHERE r.client_phone = ?) AS repair_count,
@@ -487,10 +500,13 @@ export class StoreRepository {
                         FROM order_items i
                         JOIN orders o2 ON o2.id = i.order_id
                         WHERE o2.client_phone = ? AND o2.status <> 'cancelled'), 0) AS total_spent,
-              MAX(order_date)                       AS last_order_date
+              MAX(order_date)                       AS last_order_date,
+              COALESCE((SELECT SUM(r.cost) FROM repairs r WHERE r.client_phone = ?), 0) AS repair_cost_total,
+              (SELECT MAX(date(r.created_at, 'localtime')) FROM repairs r WHERE r.client_phone = ?)
+                AS last_repair_date
        FROM orders
        WHERE client_phone = ?`,
-      [phone, phone, phone]
+      [phone, phone, phone, phone, phone]
     )
 
     return {
@@ -500,7 +516,9 @@ export class StoreRepository {
       orderCount: stats?.order_count ?? 0,
       repairCount: stats?.repair_count ?? 0,
       totalSpent: round2(stats?.total_spent ?? 0),
-      lastOrderDate: stats?.last_order_date ?? null
+      lastOrderDate: stats?.last_order_date ?? null,
+      repairCostTotal: round2(stats?.repair_cost_total ?? 0),
+      lastRepairDate: stats?.last_repair_date ?? null
     }
   }
 
@@ -770,12 +788,13 @@ export class StoreRepository {
       if (id !== undefined) {
         await tx.run(
           `UPDATE repairs
-           SET client_phone = ?, device_name = ?, description = ?, cost = ?, status = ?, urgency = ?, updated_at = ?
+           SET client_phone = ?, device_name = ?, description = ?, work_done = ?, cost = ?, status = ?, urgency = ?, updated_at = ?
            WHERE id = ?`,
           [
             repair.clientPhone,
             repair.deviceName,
             repair.description,
+            repair.workDone,
             repair.cost,
             repair.status,
             repair.urgency,
@@ -786,12 +805,13 @@ export class StoreRepository {
         resultId = id
       } else {
         const result = await tx.run(
-          `INSERT INTO repairs (client_phone, device_name, description, cost, status, urgency, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO repairs (client_phone, device_name, description, work_done, cost, status, urgency, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             repair.clientPhone,
             repair.deviceName,
             repair.description,
+            repair.workDone,
             repair.cost,
             repair.status,
             repair.urgency,
@@ -840,7 +860,8 @@ export class StoreRepository {
     await this.db.run('DELETE FROM repairs WHERE id = ?', [id])
   }
 
-  private async getRepair(id: number): Promise<Repair | null> {
+  /** Заявка целиком; null, если заявки с таким номером нет. Нужно окну печати. */
+  async getRepair(id: number): Promise<Repair | null> {
     const row = await this.db.get<RepairRow>(`${REPAIR_SELECT} WHERE r.id = ?`, [id])
     return row ? toRepair(row) : null
   }

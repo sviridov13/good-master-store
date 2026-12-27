@@ -26,10 +26,21 @@ interface Props {
   onDelete: (repair: Repair) => void
   onStatusChange: (repair: Repair, status: RepairStatus) => void
   onUrgencyChange: (repair: Repair, urgency: RepairUrgency) => void
+  onPrint: (repair: Repair) => void
 }
 
 /** Заявки клиента: число заявок, фильтр по статусу, кнопка «Новая заявка» и карточки заявок. */
-export function ClientRepairs({ clientPhone, refreshKey, heading, onNewRepair, onEdit, onDelete, onStatusChange, onUrgencyChange }: Props) {
+export function ClientRepairs({
+  clientPhone,
+  refreshKey,
+  heading,
+  onNewRepair,
+  onEdit,
+  onDelete,
+  onStatusChange,
+  onUrgencyChange,
+  onPrint
+}: Props) {
   // null, пока список не загрузился, — чтобы не мигнуло «заявок нет».
   const [repairs, setRepairs] = useState<Repair[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -128,6 +139,7 @@ export function ClientRepairs({ clientPhone, refreshKey, heading, onNewRepair, o
             onDelete={onDelete}
             onStatusChange={onStatusChange}
             onUrgencyChange={onUrgencyChange}
+            onPrint={onPrint}
           />
         ))
       )}

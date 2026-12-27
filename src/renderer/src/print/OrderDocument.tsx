@@ -1,32 +1,15 @@
-import type { ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import { formatDate, formatDateTime, formatMoney, formatPhone } from '@shared/format'
 import type { Order } from '@shared/types'
 import { StatusChip } from '@renderer/components/StatusChip'
 import { MONO_FONT_FAMILY } from '@renderer/theme'
-
-const TEXT = '#111827'
-const MUTED = '#4b5563'
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Box>
-      <Typography
-        component="div"
-        sx={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 1.2, textTransform: 'uppercase', color: MUTED }}
-      >
-        {label}
-      </Typography>
-      {children}
-    </Box>
-  )
-}
+import { DOCUMENT_MUTED, DOCUMENT_TEXT, Field } from './DocumentParts'
 
 /** Документ заказа — то, что уходит на принтер и в PDF. Повторяет карточку заказа. */
 export function OrderDocument({ order }: { order: Order }) {
   return (
-    <Box sx={{ color: TEXT, fontSize: 13, lineHeight: 1.45 }}>
+    <Box sx={{ color: DOCUMENT_TEXT, fontSize: 13, lineHeight: 1.45 }}>
       <Box
         className="print-block"
         sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 3 }}
@@ -35,7 +18,7 @@ export function OrderDocument({ order }: { order: Order }) {
           <Typography component="h1" sx={{ fontSize: 24, fontWeight: 700, lineHeight: 1.2, m: 0 }}>
             Заказ № {order.id}
           </Typography>
-          <Typography sx={{ mt: 0.5, color: MUTED }}>от {formatDate(order.orderDate)}</Typography>
+          <Typography sx={{ mt: 0.5, color: DOCUMENT_MUTED }}>от {formatDate(order.orderDate)}</Typography>
         </Box>
         <StatusChip status={order.status} />
       </Box>

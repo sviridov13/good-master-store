@@ -1,5 +1,7 @@
 import InventoryIcon from '@mui/icons-material/Inventory2'
+import PrintIcon from '@mui/icons-material/Print'
 import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
 import Table from '@mui/material/Table'
 import TableBody from '@mui/material/TableBody'
@@ -7,25 +9,31 @@ import TableCell from '@mui/material/TableCell'
 import TableContainer from '@mui/material/TableContainer'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { formatDate, formatMoney, formatPhone } from '@shared/format'
 import type { OrderSummary } from '@shared/types'
-import { MONO_FONT_FAMILY } from '@renderer/theme'
+import { MONO_FONT_FAMILY, SCREEN_READER_ONLY_STYLE } from '@renderer/theme'
 import { StatusChip } from './StatusChip'
 
 interface Props {
   rows: OrderSummary[]
   onPick: (row: OrderSummary) => void
+  /** Открывает окно печати заказа — то же, что значок принтера на карточке заказа. */
+  onPrint: (row: OrderSummary) => void
   onNewOrder: () => void
   /** Что показать, когда список пуст. */
   emptyTitle: string
   emptyText: string
 }
 
-const COLSPAN = 6
+const COLSPAN = 7
 
-/** Список заказов — быстрая навигация к клиенту. */
-export function RecentOrders({ rows, onPick, onNewOrder, emptyTitle, emptyText }: Props) {
+/** Колонка печати: в строке один значок, заголовок — только для программ чтения с экрана. */
+const PRINT_CELL = { width: 56, px: 1.5 } as const
+
+/** Список заказов: клик по строке открывает форму этого заказа, значок принтера справа от суммы — печать. */
+export function RecentOrders({ rows, onPick, onPrint, onNewOrder, emptyTitle, emptyText }: Props) {
   return (
     <TableContainer>
       <Table size="small" sx={{ minWidth: 760 }} aria-label="Последние заказы">
@@ -37,6 +45,9 @@ export function RecentOrders({ rows, onPick, onNewOrder, emptyTitle, emptyText }
             <TableCell>Автомобиль</TableCell>
             <TableCell>Статус</TableCell>
             <TableCell align="right">Сумма</TableCell>
+            <TableCell sx={PRINT_CELL}>
+              <span style={SCREEN_READER_ONLY_STYLE}>Печать</span>
+            </TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -49,7 +60,8 @@ export function RecentOrders({ rows, onPick, onNewOrder, emptyTitle, emptyText }
                   <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 420 }}>
                     {emptyText}
                   </Typography>
-                  <Button variant="contained" onClick={onNewOrder} sx={{ mt: 1 }}>
+                  {/* Вызов без аргументов: клик мышью не должен уходить в открывающий форму обработчик. */}
+                  <Button variant="contained" onClick={() => onNewOrder()} sx={{ mt: 1 }}>
                     Создать заказ
                   </Button>
                 </Stack>
@@ -83,6 +95,21 @@ export function RecentOrders({ rows, onPick, onNewOrder, emptyTitle, emptyText }
               </TableCell>
               <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                 {formatMoney(row.total)}
+              </TableCell>
+              <TableCell sx={PRINT_CELL}>
+                <Tooltip title={`Печать заказа № ${row.id}`}>
+                  <IconButton
+                    size="small"
+                    aria-label={`Печать заказа № ${row.id}`}
+                    onClick={(event) => {
+                      // Строка целиком открывает форму заказа — щелчок по печати не должен этого делать.
+                      event.stopPropagation()
+                      onPrint(row)
+                    }}
+                  >
+                    <PrintIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
               </TableCell>
             </TableRow>
           ))}

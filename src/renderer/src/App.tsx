@@ -182,6 +182,25 @@ function Workbench() {
     setEditorRequest({ ...request, key: ++editorRequestSeq })
   }, [])
 
+  // Клик по заказу в списке открывает форму редактирования. В списке заказ краткий — целиком читаем из базы.
+  const openOrderFromList = useCallback(
+    async (id: number): Promise<void> => {
+      try {
+        const order = await api.getOrder(id)
+        if (!order) {
+          notify('error', `Заказ № ${id} не найден — возможно, его уже удалили`)
+          // Список устарел — перечитываем.
+          setDataVersion((value) => value + 1)
+          return
+        }
+        openEditor({ order })
+      } catch (err) {
+        showError(err)
+      }
+    },
+    [notify, openEditor, showError]
+  )
+
   // Новый заказ по умолчанию — для клиента, который сейчас открыт или искался.
   const openNewOrder = useCallback(
     (phone?: string) => {
@@ -219,9 +238,19 @@ function Workbench() {
   }
 
   // Открывает отдельное окно с документом заказа — оттуда его печатают или сохраняют в PDF.
-  const handlePrint = async (order: Order): Promise<void> => {
+  // Окно печати берёт заказ из базы по номеру, поэтому хватит и строки списка — целиком заказ не нужен.
+  const handlePrint = async (order: Pick<Order, 'id'>): Promise<void> => {
     try {
       await api.printOrder(order.id)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  // То же для заявки на ремонт: в документе нет статуса и срочности — только клиент, техника и работы.
+  const handlePrintRepair = async (repair: Pick<Repair, 'id'>): Promise<void> => {
+    try {
+      await api.printRepair(repair.id)
     } catch (err) {
       showError(err)
     }
@@ -325,7 +354,8 @@ function Workbench() {
     onStatusChange: (repair: Repair, status: RepairStatus) =>
       void handleRepairPatch(repair, { status }, `статус «${REPAIR_STATUS_LABELS[status]}»`),
     onUrgencyChange: (repair: Repair, urgency: RepairUrgency) =>
-      void handleRepairPatch(repair, { urgency }, `срочность «${REPAIR_URGENCY_LABELS[urgency]}»`)
+      void handleRepairPatch(repair, { urgency }, `срочность «${REPAIR_URGENCY_LABELS[urgency]}»`),
+    onPrint: (repair: Repair) => void handlePrintRepair(repair)
   }
   const clientCard = client && <ClientCard client={client} onNotify={notify} />
   // Поле поиска общее для разделов «Заказы», «Заявки» и «Клиенты».
@@ -377,15 +407,6 @@ function Workbench() {
             active={screen === 'clients'}
             onClick={() => openScreen('clients')}
           />
-          <Box sx={{ flexGrow: 1 }} />
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => openNewOrder()}
-            sx={{ flexShrink: 0 }}
-          >
-            Новый заказ
-          </Button>
         </Toolbar>
       </AppBar>
 
@@ -429,8 +450,10 @@ function Workbench() {
                 )}
                 <OrdersBoard
                   refreshKey={dataVersion}
-                  onPick={(row) => void openClient(row.clientPhone)}
-                  onNewOrder={openNewOrder}
+                  onPick={(row) => void openOrderFromList(row.id)}
+                  onPrint={(row) => void handlePrint(row)}
+                  // Без обёртки кнопка пустого списка передавала бы клик мыши туда, где ждут телефон.
+                  onNewOrder={() => openNewOrder()}
                 />
               </>
             )}
@@ -465,9 +488,11 @@ function Workbench() {
                     onAction={() => openNewRepair(formatPhone(notFoundPhone))}
                   />
                 )}
+                {/* Клик по заявке в списке открывает её форму — как клик по заказу в разделе «Заказы». */}
                 <RepairsBoard
                   refreshKey={dataVersion}
-                  onPick={(repair) => void openClient(repair.clientPhone)}
+                  onPick={(repair) => setRepairEditor({ key: ++repairEditorSeq, repair })}
+                  onPrint={(repair) => void handlePrintRepair(repair)}
                   onNewRepair={() => openNewRepair()}
                 />
               </>
@@ -508,7 +533,12 @@ function Workbench() {
         {screen === 'stock' && <StockPage onNotify={notify} />}
       </Container>
 
-      <OrderDialog request={editorRequest} onClose={() => setEditorRequest(null)} onSaved={(saved, created) => void handleSaved(saved, created)} />
+      <OrderDialog
+        request={editorRequest}
+        onClose={() => setEditorRequest(null)}
+        onSaved={(saved, created) => void handleSaved(saved, created)}
+        onPrint={(order) => void handlePrint(order)}
+      />
 
       {repairEditor && (
         <RepairDialog
@@ -516,6 +546,7 @@ function Workbench() {
           request={repairEditor}
           onClose={() => setRepairEditor(null)}
           onSaved={(saved, created) => void handleRepairSaved(saved, created)}
+          onPrint={(repair) => void handlePrintRepair(repair)}
         />
       )}
 
