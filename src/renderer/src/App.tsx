@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import AddIcon from '@mui/icons-material/Add'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import CloudUploadOutlined from '@mui/icons-material/CloudUploadOutlined'
 import HandymanIcon from '@mui/icons-material/Handyman'
 import HomeIcon from '@mui/icons-material/Home'
 import InventoryIcon from '@mui/icons-material/Inventory2'
@@ -14,10 +15,12 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Container from '@mui/material/Container'
 import CssBaseline from '@mui/material/CssBaseline'
+import IconButton from '@mui/material/IconButton'
 import Snackbar from '@mui/material/Snackbar'
 import Stack from '@mui/material/Stack'
 import { ThemeProvider } from '@mui/material/styles'
 import Toolbar from '@mui/material/Toolbar'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import {
   formatPhone,
@@ -28,6 +31,7 @@ import {
   STATUS_SHORT_LABELS
 } from '@shared/format'
 import type { Client, Order, OrderStatus, Repair, RepairPatch, RepairStatus, RepairUrgency } from '@shared/types'
+import { BackupDialog } from './components/BackupDialog'
 import { BrandBanner } from './components/BrandBanner'
 import { BrandMark } from './components/BrandMark'
 import { ClientCard } from './components/ClientCard'
@@ -86,6 +90,7 @@ function Workbench() {
   const [deleting, setDeleting] = useState<Order | null>(null)
   const [repairEditor, setRepairEditor] = useState<RepairDialogRequest | null>(null)
   const [removingRepair, setRemovingRepair] = useState<Repair | null>(null)
+  const [backupOpen, setBackupOpen] = useState(false)
   // Счётчик изменений заказов и заявок: по нему списки понимают, что пора перечитаться.
   const [dataVersion, setDataVersion] = useState(0)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -102,6 +107,18 @@ function Workbench() {
     (err: unknown) => notify('error', errorMessage(err)),
     [notify]
   )
+
+  // Резервная копия по расписанию: при запуске, если она включена и последняя старше суток.
+  // Сам main-процесс решает, нужна ли копия, и не даёт запустить вторую, поэтому результат
+  // показываем без отмены: строгий режим React в разработке выполняет эффект дважды.
+  useEffect(() => {
+    api
+      .runAutoBackup()
+      .then((result) => {
+        if (result) notify('success', `Резервная копия на Яндекс Диске: ${result.name}`)
+      })
+      .catch((err: unknown) => notify('error', `Резервная копия не создана: ${errorMessage(err)}`))
+  }, [notify])
 
   const resetWorkArea = useCallback((): void => {
     navigation.current++
@@ -407,6 +424,12 @@ function Workbench() {
             active={screen === 'clients'}
             onClick={() => openScreen('clients')}
           />
+          <Box sx={{ flexGrow: 1 }} />
+          <Tooltip title="Резервное копирование">
+            <IconButton onClick={() => setBackupOpen(true)} aria-label="Резервное копирование" sx={{ p: 0.75 }}>
+              <CloudUploadOutlined />
+            </IconButton>
+          </Tooltip>
         </Toolbar>
       </AppBar>
 
@@ -565,6 +588,8 @@ function Workbench() {
         onConfirm={() => void confirmRemoveRepair()}
         onClose={() => setRemovingRepair(null)}
       />
+
+      <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} />
 
       <Snackbar
         key={notice?.key}

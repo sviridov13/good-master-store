@@ -115,6 +115,19 @@ export function formatMoney(value: number): string {
   return moneyFormat.format(Math.round(value * 100) / 100)
 }
 
+/** Размер файла для человека: «420 КБ», «1,5 МБ», «2 ГБ». */
+export function formatBytes(bytes: number): string {
+  const units = ['Б', 'КБ', 'МБ', 'ГБ']
+  let value = Math.max(0, bytes)
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  const digits = unit === 0 ? 0 : value < 10 ? 1 : 0
+  return `${value.toFixed(digits).replace('.', ',')} ${units[unit]}`
+}
+
 /** «1 250,50» → 1250.5 — цена или стоимость из поля ввода. Пустая строка и мусор дают null. */
 export function parseNumber(raw: string): number | null {
   const text = raw.trim()

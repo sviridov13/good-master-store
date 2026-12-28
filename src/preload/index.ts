@@ -31,7 +31,14 @@ const api: StoreApi = {
   updateRepair: (id, patch) => invoke(IPC.updateRepair, id, patch),
   deleteRepair: (id) => invoke(IPC.deleteRepair, id),
   printOrder: (id) => invoke(IPC.printOrder, id),
-  printRepair: (id) => invoke(IPC.printRepair, id)
+  printRepair: (id) => invoke(IPC.printRepair, id),
+  getBackupInfo: () => invoke(IPC.backupGetInfo),
+  saveBackupSettings: (input) => invoke(IPC.backupSaveSettings, input),
+  checkYandexDisk: (token) => invoke(IPC.backupCheckDisk, token),
+  connectYandexDisk: (clientId) => invoke(IPC.backupConnectDisk, clientId),
+  cancelYandexConnect: () => invoke(IPC.backupCancelConnect),
+  runBackup: () => invoke(IPC.backupRun),
+  runAutoBackup: () => invoke(IPC.backupAuto)
 }
 
 contextBridge.exposeInMainWorld('api', api)

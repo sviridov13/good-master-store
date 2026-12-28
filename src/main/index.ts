@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, nativeTheme } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { BackupStore } from './backup-store'
+import { registerBackupIpc, BackupService } from './backup'
 import { Database } from './db'
 import { registerIpc } from './ipc'
 import { adoptLegacyDatabase } from './legacy-data'
@@ -11,6 +13,8 @@ import { StoreRepository } from './repository'
 const APP_NAME = 'good-store-master'
 const APP_TITLE = 'Хороший мастер'
 const DB_FILE = 'good-store-master.db'
+/** Настройки резервного копирования и память о копиях — в папке данных, рядом с базой. */
+const BACKUP_SETTINGS_FILE = 'backup.json'
 
 // Папка данных задаётся явно: иначе её имя зависит от того, как называется package.json
 // в dev- и в упакованном приложении. Переменная GOOD_STORE_MASTER_DATA_DIR позволяет вынести
@@ -85,7 +89,8 @@ async function bootstrap(): Promise<void> {
 
   // Окно открывается только после готовности базы — иначе первый запрос интерфейса
   // может прийти раньше, чем созданы таблицы.
-  const repo = new StoreRepository(new Database(dbFile))
+  const database = new Database(dbFile)
+  const repo = new StoreRepository(database)
   try {
     await repo.init()
   } catch (err) {
@@ -100,6 +105,7 @@ async function bootstrap(): Promise<void> {
 
   registerIpc(repo)
   registerPrintIpc(repo, () => mainWindow)
+  registerBackupIpc(new BackupService(database, new BackupStore(path.join(userDataDir, BACKUP_SETTINGS_FILE))), () => mainWindow)
   createWindow()
 
   app.on('activate', () => {

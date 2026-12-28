@@ -25,7 +25,14 @@ export const IPC = {
   printGetRepair: 'print:getRepair',
   printPrint: 'print:print',
   printSavePdf: 'print:savePdf',
-  printClose: 'print:close'
+  printClose: 'print:close',
+  backupGetInfo: 'backup:getInfo',
+  backupSaveSettings: 'backup:saveSettings',
+  backupCheckDisk: 'backup:checkDisk',
+  backupConnectDisk: 'backup:connectDisk',
+  backupCancelConnect: 'backup:cancelConnect',
+  backupRun: 'backup:run',
+  backupAuto: 'backup:auto'
 } as const
 
 /** Форма ответа main-процесса: либо данные, либо текст ошибки для интерфейса. */

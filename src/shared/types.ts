@@ -190,6 +190,82 @@ export interface StoreApi {
   printOrder(id: number): Promise<void>
   /** Открывает окно печати с документом заявки на ремонт. */
   printRepair(id: number): Promise<void>
+  /** Настройки резервного копирования, состояние и подключён ли Яндекс Диск. */
+  getBackupInfo(): Promise<BackupInfo>
+  /** Сохраняет настройки; token, если передан, заменяет сохранённый, clearToken — убирает его. */
+  saveBackupSettings(input: BackupSettingsInput): Promise<BackupInfo>
+  /** Проверяет токен Яндекс Диска (пустая строка — сохранённый) и возвращает сведения о Диске. */
+  checkYandexDisk(token: string): Promise<YandexDiskInfo>
+  /**
+   * Открывает окно Яндекса, где пользователь входит и разрешает доступ; токен приложение
+   * сохраняет само. null — пользователь закрыл окно, не завершив вход.
+   */
+  connectYandexDisk(clientId: string): Promise<YandexDiskInfo | null>
+  /** Закрывает открытое окно подключения. */
+  cancelYandexConnect(): Promise<void>
+  /** Создаёт архив базы и загружает его на Яндекс Диск. */
+  runBackup(): Promise<BackupResult>
+  /** Копия по расписанию: при запуске, если последняя была больше суток назад. null — копия не нужна. */
+  runAutoBackup(): Promise<BackupResult | null>
+}
+
+/** Настройки резервного копирования базы на Яндекс Диск. */
+export interface BackupSettings {
+  /** ClientID приложения в Яндекс OAuth — по нему открывается страница, где показывают токен. */
+  yandexClientId: string
+  /** Сколько копий хранить на Диске; более старые уходят в корзину Диска. */
+  keepCount: number
+  /** Создавать копию при запуске, если последняя была больше суток назад. */
+  autoDaily: boolean
+}
+
+/** Что помнит приложение о копиях: последняя удачная и последняя ошибка. */
+export interface BackupState {
+  lastBackupAt: string | null
+  lastBackupName: string | null
+  lastBackupSize: number | null
+  lastError: string | null
+  lastErrorAt: string | null
+}
+
+/** Всё, что нужно окну резервного копирования. Самого токена здесь нет. */
+export interface BackupInfo {
+  settings: BackupSettings
+  state: BackupState
+  hasToken: boolean
+  /** Токен зашифрован средствами системы (связка ключей). */
+  tokenEncrypted: boolean
+  /** Папка на Диске, куда попадают копии, — без приставки «disk:/». */
+  folder: string
+}
+
+/** Что интерфейс передаёт в saveBackupSettings. */
+export interface BackupSettingsInput {
+  yandexClientId: string
+  keepCount: number
+  autoDaily: boolean
+  /** Новый токен; если его нет — сохранённый остаётся как есть. */
+  token?: string
+  /** Убрать сохранённый токен. */
+  clearToken?: boolean
+}
+
+/** Сведения о Диске — ответ на проверку токена. */
+export interface YandexDiskInfo {
+  login: string | null
+  totalBytes: number
+  usedBytes: number
+}
+
+/** Итог создания копии. */
+export interface BackupResult {
+  /** Имя архива на Диске. */
+  name: string
+  /** Размер архива в байтах. */
+  size: number
+  createdAt: string
+  /** Сколько старых копий ушло в корзину Диска. */
+  removed: number
 }
 
 /** Что печатают: заказ запчастей или заявку на ремонт. */
