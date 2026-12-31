@@ -29,7 +29,19 @@ interface SectionCardProps {
 function SectionCard({ title, text, icon, color, onClick }: SectionCardProps) {
   return (
     <Card sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', borderRadius: 3 }}>
-      <CardActionArea onClick={onClick} sx={{ flexGrow: 1, p: { xs: 2.5, md: 3 } }}>
+      <CardActionArea
+        onClick={onClick}
+        sx={{
+          flexGrow: 1,
+          // Область клика — кнопка, а браузер центрирует содержимое кнопки по высоте: карточка с длинным
+          // заголовком («Заявки на ремонт техники») поднималась выше соседних. Содержимое прижато к верху.
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'stretch',
+          justifyContent: 'flex-start',
+          p: { xs: 2.5, md: 3 }
+        }}
+      >
         <Stack spacing={2.25}>
           <Avatar
             variant="rounded"
